@@ -1,0 +1,159 @@
+# X-Touch for REAPER — configuration
+#
+# This file lives in the REAPER resource folder (Options > Show REAPER resource path).
+# It is reloaded automatically about a second after you save it; no REAPER restart needed.
+# Problems are printed to the REAPER console.
+
+[midi]
+# Part of the MIDI port names. Exact matches win over partial ones,
+# so "X-Touch" will not grab an "X-Touch-Ext".
+input = "X-Touch"
+output = "X-Touch"
+
+[general]
+bank_size = 8            # tracks moved by Bank Left/Right
+pan_step = 0.02          # per encoder tick (pan goes from -1 to 1)
+param_step = 0.01        # per encoder tick for plugin parameters (0..1)
+send_step_db = 0.5       # per encoder tick in send mode
+fine_divisor = 8.0       # hold Shift for finer encoder steps
+meters = true
+timecode = "beats"       # "beats" or "time"; toggled with SMPTE/Beats
+jog_step_qn = 0.25       # jog wheel: quarter notes per tick
+jog_scrub_step_qn = 0.0625   # jog wheel with Scrub on
+follow_mixer_visibility = true   # skip tracks hidden in the mixer
+
+[colors]
+# Track colours are mapped to the nearest of the 8 strip colours:
+# off, red, green, yellow, blue, magenta, cyan, white
+uncolored = "white"      # tracks without a custom colour
+plugin_mode = "cyan"     # strip colour while editing a plugin
+# send_mode = "green"    # uncomment to override track colours in send mode
+
+# Fine-tune how track colours are matched (hue in degrees, 0..360).
+min_saturation = 0.18    # greyer than this -> `grey`
+min_brightness = 0.12    # darker than this -> `dark`
+grey = "white"
+dark = "white"
+hue_yellow = 25.0
+hue_green = 75.0
+hue_cyan = 160.0
+hue_blue = 200.0
+hue_magenta = 265.0
+hue_red = 335.0
+
+# Name rules win over the track colour. First match wins; names are case-insensitive parts.
+# [[colors.rule]]
+# name = "drum"
+# color = "red"
+#
+# [[colors.rule]]
+# name = "vox"
+# color = "magenta"
+
+# ---------------------------------------------------------------------------
+# Buttons
+#
+# Button names (as printed on the X-Touch):
+#   track send pan plugin eq inst
+#   bank_left bank_right channel_left channel_right flip global_view
+#   display smpte_beats
+#   f1 .. f8
+#   midi_tracks inputs audio_tracks audio_inst aux buses outputs user
+#   shift option control alt
+#   read write trim touch latch group
+#   save undo cancel enter
+#   marker nudge cycle drop replace click solo
+#   rewind fast_forward stop play record
+#   up down left right zoom scrub
+#   foot_switch_1 foot_switch_2
+#
+# A binding is one of:
+#   { command = 40044 }               REAPER action by command ID
+#   { command = "_SWS_SAVEVIEW" }     extension / script action by name (from the Action List)
+#   { fx = "ReaEQ" }                  open/close that plugin on the selected track
+#   { fx = "ReaEQ", insert = false }  ...without adding it if it's missing
+#   { builtin = "play" }              a built-in function (list below)
+#   { builtin = "none" }              unbind a default
+#
+# Commands light the button LED when the action reports an on/off state;
+# add `led = false` to turn that off.
+#
+# Built-ins: play stop record rewind fast_forward cycle bank_left bank_right
+#   channel_left channel_right mode_pan mode_width mode_send mode_plugin flip
+#   name_value smpte_beats zoom scrub auto_read auto_write auto_trim auto_touch
+#   auto_latch undo redo unsolo_all unmute_all go_start go_end toggle_fx_window
+#
+# Unlisted buttons keep their defaults (see README).
+# ---------------------------------------------------------------------------
+[buttons]
+f1 = { fx = "ReaEQ" }
+f2 = { fx = "ReaComp" }
+f3 = { command = 40001 }        # Track: Insert new track
+f4 = { command = 40005 }        # Track: Remove tracks
+f5 = { command = 40296 }        # Track: Select all tracks
+f6 = { command = 40297 }        # Track: Unselect all tracks
+f7 = { command = 1155 }         # Options: Cycle ripple editing mode
+f8 = { command = 40012 }        # Item: Split items at edit or play cursor
+eq = { fx = "ReaEQ" }
+inst = { command = 40271 }      # View: Show FX browser window
+audio_tracks = { command = 40075 }  # View: Toggle master track visible
+nudge = { command = 40020 }     # Time selection: Remove time selection and loop points
+# To find an ID: Actions > Show action list, right-click the action > Copy selected action command ID.
+enter = { command = 40044 }     # Transport: Play/stop
+foot_switch_1 = { builtin = "play" }
+foot_switch_2 = { builtin = "record" }
+
+# Same, while Shift is held.
+[shift_buttons]
+save = { command = 40022 }      # File: Save project as...
+
+# ---------------------------------------------------------------------------
+# Plugin pages
+#
+# Press Plugin to edit the plugins of the selected track (press again for the next plugin,
+# Shift+Plugin opens/closes its window). If a page below matches the plugin's name, the
+# encoders and buttons follow it; otherwise all parameters are shown in order.
+# Channel Left/Right page through parameters 8 at a time.
+#
+# An encoder entry is a parameter index (0-based), part of a parameter name, or a table:
+#   { param = "Threshold", label = "Thresh", ring = "wrap", step = 0.005, default = 0.5 }
+# ring is one of: dot, boost_cut, wrap, spread. `default` is set when you push the encoder.
+#
+# Page buttons override the normal buttons while the page is shown, and can also bind
+# parameters:
+#   { param = "Bypass" }                          toggles 0 <-> 1
+#   { param = 7, mode = "momentary" }             1 while held
+#   { param = "Mode", mode = "set", value = 0.25 }
+# ---------------------------------------------------------------------------
+[[plugin]]
+name = "ReaComp"
+color = "yellow"
+encoders = [
+  { param = "Thresh", label = "Thresh" },
+  { param = "Ratio", label = "Ratio" },
+  { param = "Attack", label = "Attack" },
+  { param = "Release", label = "Releas" },
+  { param = "Pre-comp", label = "PreCmp" },
+  { param = "Knee", label = "Knee" },
+  { param = "Wet", label = "Wet" },
+  { param = "Dry", label = "Dry" },
+]
+buttons = { f8 = { param = "Bypass" } }
+
+[[plugin]]
+name = "ReaEQ"
+color = "green"
+encoders = [
+  { param = 0, label = "1 Freq" },
+  { param = 1, label = "1 Gain", ring = "boost_cut", default = 0.5 },
+  { param = 3, label = "2 Freq" },
+  { param = 4, label = "2 Gain", ring = "boost_cut", default = 0.5 },
+  { param = 6, label = "3 Freq" },
+  { param = 7, label = "3 Gain", ring = "boost_cut", default = 0.5 },
+  { param = 9, label = "4 Freq" },
+  { param = 10, label = "4 Gain", ring = "boost_cut", default = 0.5 },
+  { param = 2, label = "1 BW", ring = "spread" },
+  { param = 5, label = "2 BW", ring = "spread" },
+  { param = 8, label = "3 BW", ring = "spread" },
+  { param = 11, label = "4 BW", ring = "spread" },
+]

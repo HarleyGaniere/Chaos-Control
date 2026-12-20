@@ -1,0 +1,522 @@
+//! User configuration, loaded from `xtouch-reaper.toml` in the REAPER resource folder.
+
+use std::collections::HashMap;
+
+use serde::Deserialize;
+
+use crate::color::ColorMatching;
+use crate::mcu::{Button, RingMode, StripColor};
+
+/// The commented example config, also written out on first start.
+pub const DEFAULT_CONFIG: &str = include_str!("../config/xtouch-reaper.toml");
+
+#[derive(Debug, Default, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct RawConfig {
+    pub midi: MidiConfig,
+    pub general: General,
+    pub colors: Colors,
+    pub buttons: HashMap<String, RawBinding>,
+    pub shift_buttons: HashMap<String, RawBinding>,
+    pub plugin: Vec<RawPluginPage>,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct MidiConfig {
+    /// Name (or part of the name) of the X-Touch MIDI input port.
+    pub input: String,
+    /// Name (or part of the name) of the X-Touch MIDI output port.
+    pub output: String,
+}
+
+impl Default for MidiConfig {
+    fn default() -> Self {
+        Self { input: "X-Touch".into(), output: "X-Touch".into() }
+    }
+}
+
+#[derive(Copy, Clone, Debug, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum TimeFormat {
+    Beats,
+    Time,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct General {
+    /// How far one press of Bank Left/Right moves.
+    pub bank_size: u32,
+    /// Pan change per encoder tick (pan range is -1..1).
+    pub pan_step: f64,
+    /// Plugin parameter change per encoder tick (parameter range is 0..1).
+    pub param_step: f64,
+    /// Send level change per encoder tick, in dB.
+    pub send_step_db: f64,
+    /// Hold Shift for steps this many times smaller.
+    pub fine_divisor: f64,
+    pub meters: bool,
+    pub timecode: TimeFormat,
+    /// Edit cursor movement per jog wheel tick, in quarter notes.
+    pub jog_step_qn: f64,
+    /// Same, while Scrub is on.
+    pub jog_scrub_step_qn: f64,
+    /// Show tracks from the mixer view (respects "show in mixer") instead of the arrange view.
+    pub follow_mixer_visibility: bool,
+}
+
+impl Default for General {
+    fn default() -> Self {
+        Self {
+            bank_size: 8,
+            pan_step: 0.02,
+            param_step: 0.01,
+            send_step_db: 0.5,
+            fine_divisor: 8.0,
+            meters: true,
+            timecode: TimeFormat::Beats,
+            jog_step_qn: 0.25,
+            jog_scrub_step_qn: 0.0625,
+            follow_mixer_visibility: true,
+        }
+    }
+}
+
+// No `deny_unknown_fields` here: serde does not support it together with `flatten`.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(default)]
+pub struct Colors {
+    #[serde(flatten)]
+    pub matching: ColorMatching,
+    /// Colour for tracks with no custom colour.
+    pub uncolored: StripColor,
+    /// Strip colour in send mode and plugin mode (overrides track colours).
+    pub send_mode: Option<StripColor>,
+    pub plugin_mode: StripColor,
+    /// Name based overrides, first match wins.
+    pub rule: Vec<ColorRule>,
+}
+
+impl Default for Colors {
+    fn default() -> Self {
+        Self {
+            matching: ColorMatching::default(),
+            uncolored: StripColor::White,
+            send_mode: None,
+            plugin_mode: StripColor::Cyan,
+            rule: Vec::new(),
+        }
+    }
+}
+
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ColorRule {
+    /// Case-insensitive part of the track name.
+    pub name: String,
+    pub color: StripColor,
+}
+
+/// REAPER action: numeric command ID or a named command such as `_SWS_ABOUT` or `_RS1234...`.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+#[serde(untagged)]
+pub enum CommandRef {
+    Id(i32),
+    Name(String),
+}
+
+/// Plugin parameter by index (0-based) or by (part of its) name.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+#[serde(untagged)]
+pub enum ParamRef {
+    Index(u32),
+    Name(String),
+}
+
+#[derive(Copy, Clone, Debug, PartialEq, Eq, Deserialize, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum ParamMode {
+    /// Flip between 0 and 1 (or between `value` and 0).
+    #[default]
+    Toggle,
+    /// `value` (default 1) while held, 0 when released.
+    Momentary,
+    /// Set to `value` on press.
+    Set,
+}
+
+/// Built-in surface functions.
+#[derive(Copy, Clone, Debug, PartialEq, Eq, Hash, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Builtin {
+    None,
+    Play,
+    Stop,
+    Record,
+    Rewind,
+    FastForward,
+    Cycle,
+    BankLeft,
+    BankRight,
+    ChannelLeft,
+    ChannelRight,
+    ModePan,
+    ModeWidth,
+    ModeSend,
+    ModePlugin,
+    Flip,
+    NameValue,
+    SmpteBeats,
+    Zoom,
+    Scrub,
+    AutoRead,
+    AutoWrite,
+    AutoTrim,
+    AutoTouch,
+    AutoLatch,
+    Undo,
+    Redo,
+    UnsoloAll,
+    UnmuteAll,
+    /// Move the edit cursor to the start / end of the project.
+    GoStart,
+    GoEnd,
+    /// Close the floating window of the plugin being edited, or open it.
+    ToggleFxWindow,
+}
+
+/// One button binding as written in the config file. Exactly one of
+/// `builtin`, `command`, `fx` or `param` must be given.
+#[derive(Clone, Debug, Default, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct RawBinding {
+    pub builtin: Option<Builtin>,
+    pub command: Option<CommandRef>,
+    /// Open/close the plugin with this name on the selected track.
+    pub fx: Option<String>,
+    /// For `fx`: add the plugin to the track if it isn't there yet.
+    pub insert: Option<bool>,
+    /// Parameter of the plugin page this binding belongs to.
+    pub param: Option<ParamRef>,
+    pub mode: Option<ParamMode>,
+    pub value: Option<f64>,
+    /// Light the button's LED from the action's toggle state (default: true for commands).
+    pub led: Option<bool>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum Action {
+    Builtin(Builtin),
+    Command { command: CommandRef, led: bool },
+    Fx { name: String, insert: bool },
+    Param { param: ParamRef, mode: ParamMode, value: f64 },
+}
+
+impl RawBinding {
+    fn into_action(self, allow_param: bool) -> Result<Action, String> {
+        let given = [self.builtin.is_some(), self.command.is_some(), self.fx.is_some(), self.param.is_some()]
+            .iter()
+            .filter(|&&b| b)
+            .count();
+        if given != 1 {
+            return Err("needs exactly one of `builtin`, `command`, `fx` or `param`".into());
+        }
+        if let Some(b) = self.builtin {
+            return Ok(Action::Builtin(b));
+        }
+        if let Some(command) = self.command {
+            return Ok(Action::Command { command, led: self.led.unwrap_or(true) });
+        }
+        if let Some(name) = self.fx {
+            return Ok(Action::Fx { name, insert: self.insert.unwrap_or(true) });
+        }
+        let param = self.param.expect("checked above");
+        if !allow_param {
+            return Err("`param` bindings only work inside a [[plugin]] page".into());
+        }
+        Ok(Action::Param { param, mode: self.mode.unwrap_or_default(), value: self.value.unwrap_or(1.0) })
+    }
+}
+
+#[derive(Clone, Debug, Deserialize)]
+#[serde(untagged)]
+pub enum RawEncoder {
+    Simple(ParamRef),
+    Detailed {
+        param: ParamRef,
+        label: Option<String>,
+        ring: Option<RingModeName>,
+        step: Option<f64>,
+        /// Value set when the encoder is pushed.
+        default: Option<f64>,
+    },
+}
+
+#[derive(Copy, Clone, Debug, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RingModeName {
+    Dot,
+    BoostCut,
+    Wrap,
+    Spread,
+}
+
+impl From<RingModeName> for RingMode {
+    fn from(value: RingModeName) -> Self {
+        match value {
+            RingModeName::Dot => RingMode::Dot,
+            RingModeName::BoostCut => RingMode::BoostCut,
+            RingModeName::Wrap => RingMode::Wrap,
+            RingModeName::Spread => RingMode::Spread,
+        }
+    }
+}
+
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RawPluginPage {
+    /// Case-insensitive part of the plugin name as REAPER shows it, e.g. "Pro-Q 3" or "ReaComp".
+    pub name: String,
+    #[serde(default)]
+    pub encoders: Vec<RawEncoder>,
+    #[serde(default)]
+    pub buttons: HashMap<String, RawBinding>,
+    pub color: Option<StripColor>,
+}
+
+#[derive(Clone, Debug)]
+pub struct EncoderMap {
+    pub param: ParamRef,
+    pub label: Option<String>,
+    pub ring: RingMode,
+    pub step: Option<f64>,
+    pub default: Option<f64>,
+}
+
+#[derive(Clone, Debug)]
+pub struct PluginPage {
+    pub name: String,
+    pub encoders: Vec<EncoderMap>,
+    pub buttons: HashMap<Button, Action>,
+    pub color: Option<StripColor>,
+}
+
+/// Validated configuration used by the surface.
+#[derive(Clone, Debug)]
+pub struct Config {
+    pub midi: MidiConfig,
+    pub general: General,
+    pub colors: Colors,
+    pub buttons: HashMap<Button, Action>,
+    pub shift_buttons: HashMap<Button, Action>,
+    pub plugins: Vec<PluginPage>,
+}
+
+impl Default for Config {
+    fn default() -> Self {
+        Config::from_raw(RawConfig::default()).0
+    }
+}
+
+impl Config {
+    /// Parse a config file. Problems with individual entries are reported as warnings and
+    /// skipped, so a typo in one binding doesn't take the whole surface down.
+    pub fn parse(text: &str) -> Result<(Config, Vec<String>), String> {
+        let raw: RawConfig = toml::from_str(text).map_err(|e| e.to_string())?;
+        Ok(Config::from_raw(raw))
+    }
+
+    fn from_raw(raw: RawConfig) -> (Config, Vec<String>) {
+        let mut warnings = Vec::new();
+        let mut buttons = default_bindings();
+        merge_bindings(&mut buttons, raw.buttons, "buttons", false, &mut warnings);
+        let mut shift_buttons = default_shift_bindings();
+        merge_bindings(&mut shift_buttons, raw.shift_buttons, "shift_buttons", false, &mut warnings);
+        let plugins = raw
+            .plugin
+            .into_iter()
+            .map(|page| {
+                let mut buttons = HashMap::new();
+                let section = format!("plugin \"{}\" buttons", page.name);
+                merge_bindings(&mut buttons, page.buttons, &section, true, &mut warnings);
+                PluginPage {
+                    name: page.name,
+                    encoders: page
+                        .encoders
+                        .into_iter()
+                        .map(|e| match e {
+                            RawEncoder::Simple(param) => {
+                                EncoderMap { param, label: None, ring: RingMode::Wrap, step: None, default: None }
+                            }
+                            RawEncoder::Detailed { param, label, ring, step, default } => EncoderMap {
+                                param,
+                                label,
+                                ring: ring.map(Into::into).unwrap_or(RingMode::Wrap),
+                                step,
+                                default,
+                            },
+                        })
+                        .collect(),
+                    buttons,
+                    color: page.color,
+                }
+            })
+            .collect();
+        let config =
+            Config { midi: raw.midi, general: raw.general, colors: raw.colors, buttons, shift_buttons, plugins };
+        (config, warnings)
+    }
+
+    /// First plugin page whose name matches the given FX name.
+    pub fn plugin_page(&self, fx_name: &str) -> Option<&PluginPage> {
+        let fx_name = fx_name.to_lowercase();
+        self.plugins.iter().find(|p| fx_name.contains(&p.name.to_lowercase()))
+    }
+
+    pub fn color_rule(&self, track_name: &str) -> Option<StripColor> {
+        let track_name = track_name.to_lowercase();
+        self.colors
+            .rule
+            .iter()
+            .find(|r| !r.name.is_empty() && track_name.contains(&r.name.to_lowercase()))
+            .map(|r| r.color)
+    }
+}
+
+fn merge_bindings(
+    target: &mut HashMap<Button, Action>,
+    source: HashMap<String, RawBinding>,
+    section: &str,
+    allow_param: bool,
+    warnings: &mut Vec<String>,
+) {
+    for (name, binding) in source {
+        let Some(button) = Button::from_name(&name) else {
+            warnings.push(format!("[{section}] unknown button \"{name}\""));
+            continue;
+        };
+        match binding.into_action(allow_param) {
+            Ok(Action::Builtin(Builtin::None)) => {
+                target.remove(&button);
+            }
+            Ok(action) => {
+                target.insert(button, action);
+            }
+            Err(e) => warnings.push(format!("[{section}] \"{name}\": {e}")),
+        }
+    }
+}
+
+/// What every button does out of the box. Chosen to match the labels printed on the X-Touch.
+fn default_bindings() -> HashMap<Button, Action> {
+    use Builtin as B;
+    let cmd = |id: i32| Action::Command { command: CommandRef::Id(id), led: true };
+    let b = Action::Builtin;
+    HashMap::from([
+        // Encoder assign
+        (Button::Track, b(B::ModeWidth)),
+        (Button::Pan, b(B::ModePan)),
+        (Button::Send, b(B::ModeSend)),
+        (Button::Plugin, b(B::ModePlugin)),
+        // Banking
+        (Button::BankLeft, b(B::BankLeft)),
+        (Button::BankRight, b(B::BankRight)),
+        (Button::ChannelLeft, b(B::ChannelLeft)),
+        (Button::ChannelRight, b(B::ChannelRight)),
+        (Button::Flip, b(B::Flip)),
+        (Button::GlobalView, cmd(40078)), // View: Toggle mixer visible
+        // Display
+        (Button::NameValue, b(B::NameValue)),
+        (Button::SmpteBeats, b(B::SmpteBeats)),
+        // Automation (applies to selected tracks)
+        (Button::Read, b(B::AutoRead)),
+        (Button::Write, b(B::AutoWrite)),
+        (Button::Trim, b(B::AutoTrim)),
+        (Button::Touch, b(B::AutoTouch)),
+        (Button::Latch, b(B::AutoLatch)),
+        // Utility
+        (Button::Save, cmd(40026)), // File: Save project
+        (Button::Undo, b(B::Undo)),
+        (Button::Cancel, b(B::Redo)),
+        // Transport row
+        (Button::Marker, cmd(40157)), // Markers: Insert marker at current position
+        (Button::Cycle, b(B::Cycle)),
+        (Button::Click, cmd(40364)), // Options: Toggle metronome
+        (Button::SoloClear, b(B::UnsoloAll)),
+        (Button::Rewind, b(B::Rewind)),
+        (Button::FastForward, b(B::FastForward)),
+        (Button::Stop, b(B::Stop)),
+        (Button::Play, b(B::Play)),
+        (Button::Record, b(B::Record)),
+        // Navigation
+        (Button::Up, cmd(40286)),    // Track: Go to previous track
+        (Button::Down, cmd(40285)),  // Track: Go to next track
+        (Button::Left, cmd(40172)),  // Markers: Go to previous marker/project start
+        (Button::Right, cmd(40173)), // Markers: Go to next marker/project end
+        (Button::Zoom, b(B::Zoom)),
+        (Button::Scrub, b(B::Scrub)),
+    ])
+}
+
+fn default_shift_bindings() -> HashMap<Button, Action> {
+    use Builtin as B;
+    HashMap::from([
+        (Button::Rewind, Action::Builtin(B::GoStart)),
+        (Button::FastForward, Action::Builtin(B::GoEnd)),
+        (Button::Undo, Action::Builtin(B::Redo)),
+        (Button::SoloClear, Action::Builtin(B::UnmuteAll)),
+        (Button::Plugin, Action::Builtin(B::ToggleFxWindow)),
+    ])
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn bundled_config_parses_without_warnings() {
+        let (config, warnings) = Config::parse(DEFAULT_CONFIG).expect("bundled config must parse");
+        assert!(warnings.is_empty(), "{warnings:?}");
+        assert_eq!(config.buttons.get(&Button::Play), Some(&Action::Builtin(Builtin::Play)));
+    }
+
+    #[test]
+    fn user_bindings_override_defaults() {
+        let text = r#"
+            [buttons]
+            f1 = { command = 40044 }
+            f2 = { command = "_SWS_SAVEVIEW" }
+            f3 = { fx = "ReaEQ" }
+            marker = { builtin = "none" }
+            nonsense = { command = 1 }
+
+            [[plugin]]
+            name = "ReaComp"
+            encoders = [0, "Ratio", { param = "Attack", label = "Atk", ring = "boost_cut" }]
+            buttons = { f1 = { param = "Bypass" } }
+        "#;
+        let (config, warnings) = Config::parse(text).unwrap();
+        assert_eq!(warnings.len(), 1, "{warnings:?}");
+        assert_eq!(
+            config.buttons.get(&Button::F1),
+            Some(&Action::Command { command: CommandRef::Id(40044), led: true })
+        );
+        assert_eq!(
+            config.buttons.get(&Button::F2),
+            Some(&Action::Command { command: CommandRef::Name("_SWS_SAVEVIEW".into()), led: true })
+        );
+        assert_eq!(config.buttons.get(&Button::F3), Some(&Action::Fx { name: "ReaEQ".into(), insert: true }));
+        assert!(!config.buttons.contains_key(&Button::Marker));
+        let page = config.plugin_page("VST: ReaComp (Cockos)").unwrap();
+        assert_eq!(page.encoders.len(), 3);
+        assert_eq!(page.encoders[2].ring, RingMode::BoostCut);
+        assert!(matches!(page.buttons.get(&Button::F1), Some(Action::Param { .. })));
+    }
+
+    #[test]
+    fn param_binding_outside_plugin_is_rejected() {
+        let (_, warnings) = Config::parse("[buttons]\nf1 = { param = 3 }").unwrap();
+        assert_eq!(warnings.len(), 1);
+    }
+}
