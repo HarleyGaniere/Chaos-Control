@@ -1,6 +1,6 @@
-//! Native REAPER control surface for the Behringer X-Touch (Mackie Control mode).
+//! Chaos Control: a native REAPER control surface for the Behringer X-Touch (Mackie Control mode).
 //!
-//! Built as a REAPER extension (`reaper_xtouch.dll` / `.dylib` / `.so`) that registers a
+//! Built as a REAPER extension (`reaper_chaos_control.dll` / `.dylib` / `.so`) that registers a
 //! hidden control surface. It talks to the X-Touch directly over MIDI, so the X-Touch must
 //! not be enabled in REAPER's MIDI device preferences or used by another control surface.
 

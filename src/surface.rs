@@ -18,7 +18,7 @@ use crate::daw::{AutoMode, Daw, Track, amp_to_db, db_to_amp};
 use crate::mcu::{self, Button, Input, Led, RingMode, STRIP_CHARS, STRIPS, StripColor};
 use crate::midi_io::Ports;
 
-const CONFIG_FILE: &str = "xtouch-reaper.toml";
+const CONFIG_FILE: &str = "chaos-control.toml";
 /// REAPER calls `run()` roughly this often per second.
 const TICKS_PER_SECOND: u64 = 30;
 /// An encoder counts as "touched" (for touch automation) this long after its last turn.
@@ -31,7 +31,7 @@ pub struct Surface {
 
 impl fmt::Debug for Surface {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str("X-Touch surface")
+        f.write_str("Chaos Control surface")
     }
 }
 

@@ -1,13 +1,13 @@
 [package]
-name = "xtouch-reaper"
+name = "chaos-control"
 version = "0.1.0"
 edition = "2024"
-description = "Native REAPER control surface for the Behringer X-Touch (Mackie Control mode)"
+description = "Chaos Control: native REAPER control surface for the Behringer X-Touch (Mackie Control mode)"
 license = "MIT"
 
 [lib]
 # REAPER only loads extension libraries whose file name starts with "reaper_".
-name = "reaper_xtouch"
+name = "reaper_chaos_control"
 crate-type = ["cdylib", "rlib"]
 
 [dependencies]

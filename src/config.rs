@@ -1,4 +1,4 @@
-//! User configuration, loaded from `xtouch-reaper.toml` in the REAPER resource folder.
+//! User configuration, loaded from `chaos-control.toml` in the REAPER resource folder.
 
 use std::collections::HashMap;
 
@@ -8,7 +8,7 @@ use crate::color::ColorMatching;
 use crate::mcu::{Button, RingMode, StripColor};
 
 /// The commented example config, also written out on first start.
-pub const DEFAULT_CONFIG: &str = include_str!("../config/xtouch-reaper.toml");
+pub const DEFAULT_CONFIG: &str = include_str!("../config/chaos-control.toml");
 
 #[derive(Debug, Default, Deserialize)]
 #[serde(default, deny_unknown_fields)]

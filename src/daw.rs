@@ -53,7 +53,7 @@ impl Daw {
     }
 
     pub fn console(&self, msg: &str) {
-        let msg = CString::new(format!("X-Touch: {msg}\n").replace('\0', " ")).unwrap_or_default();
+        let msg = CString::new(format!("Chaos Control: {msg}\n").replace('\0', " ")).unwrap_or_default();
         unsafe { self.r.ShowConsoleMsg(msg.as_ptr()) }
     }
 

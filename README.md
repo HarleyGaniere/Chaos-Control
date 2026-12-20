@@ -1,6 +1,6 @@
-# X-Touch for REAPER
+# Chaos Control
 
-A native REAPER extension, written in Rust, that drives a Behringer X-Touch in Mackie Control (MC) mode. It replaces DrivenbyMoss for this controller.
+Chaos Control is a native REAPER extension, written in Rust, that drives a Behringer X-Touch in Mackie Control (MC) mode. It replaces DrivenbyMoss for this controller.
 
 What it does:
 
@@ -42,13 +42,13 @@ Copy the built file into REAPER's `UserPlugins` folder. To find that folder, use
 
 | OS      | Built file                                  | Copy to `UserPlugins` as |
 |---------|---------------------------------------------|--------------------------|
-| Windows | `target\release\reaper_xtouch.dll`          | `reaper_xtouch.dll`      |
-| macOS   | `target/release/libreaper_xtouch.dylib`     | `reaper_xtouch.dylib`    |
-| Linux   | `target/release/libreaper_xtouch.so`        | `reaper_xtouch.so`       |
+| Windows | `target\release\reaper_chaos_control.dll`          | `reaper_chaos_control.dll`      |
+| macOS   | `target/release/libreaper_chaos_control.dylib`     | `reaper_chaos_control.dylib`    |
+| Linux   | `target/release/libreaper_chaos_control.so`        | `reaper_chaos_control.so`       |
 
 The file name must start with `reaper_`. REAPER skips extension files that don't.
 
-Restart REAPER. On first start the extension creates `xtouch-reaper.toml` in the REAPER resource folder and prints `X-Touch: connected (...)` to the console. Edit that file to customise anything. A commented copy is in [`config/xtouch-reaper.toml`](config/xtouch-reaper.toml).
+Restart REAPER. On first start the extension creates `chaos-control.toml` in the REAPER resource folder and prints `Chaos Control: connected (...)` to the console. Edit that file to customise anything. A commented copy is in [`config/chaos-control.toml`](config/chaos-control.toml).
 
 ## Default controls
 
@@ -106,7 +106,7 @@ buttons = { f8 = { param = "Bypass" }, f7 = { param = 12, mode = "momentary" } }
 
 ## Troubleshooting
 
-- **Nothing happens.** Open the console (View > ReaScript console output) and look for `X-Touch:` messages. They list the MIDI ports that were found. Set `[midi] input/output` in the config file to match your port names.
+- **Nothing happens.** Open the console (View > ReaScript console output) and look for `Chaos Control:` messages. They list the MIDI ports that were found. Set `[midi] input/output` in the config file to match your port names.
 - **"cannot open MIDI input".** The port is still enabled in REAPER's MIDI preferences, or another program (such as DrivenbyMoss) is using it.
 - **An action button does nothing.** The console names the action it couldn't find. Copy the action ID from REAPER's Action List (right-click > Copy selected action command ID).
 

@@ -37,9 +37,9 @@ fn pick(names: &[String], wanted: &str) -> Option<usize> {
 
 impl Ports {
     pub fn open(input_name: &str, output_name: &str) -> Result<Ports, String> {
-        let mut midi_in = MidiInput::new("X-Touch REAPER").map_err(|e| e.to_string())?;
+        let mut midi_in = MidiInput::new("Chaos Control").map_err(|e| e.to_string())?;
         midi_in.ignore(Ignore::All);
-        let midi_out = MidiOutput::new("X-Touch REAPER").map_err(|e| e.to_string())?;
+        let midi_out = MidiOutput::new("Chaos Control").map_err(|e| e.to_string())?;
 
         let in_ports = midi_in.ports();
         let in_names: Vec<String> = in_ports.iter().map(|p| midi_in.port_name(p).unwrap_or_default()).collect();
