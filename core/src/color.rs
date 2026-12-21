@@ -3,7 +3,7 @@
 use crate::mcu::StripColor;
 
 /// Tunables for the colour mapping (exposed in the config file under `[colors]`).
-#[derive(Clone, Debug, serde::Deserialize)]
+#[derive(Clone, Debug, PartialEq, serde::Deserialize, serde::Serialize)]
 #[serde(default)]
 pub struct ColorMatching {
     /// Below this saturation (0..1) a colour counts as grey and maps to `grey`.

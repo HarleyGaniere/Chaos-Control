@@ -3,7 +3,7 @@
 
 use std::collections::HashMap;
 
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 
 use crate::color::ColorMatching;
 use crate::mcu::{Button, RingMode, StripColor};
@@ -22,7 +22,7 @@ pub struct RawConfig {
     pub plugin: Vec<RawPluginPage>,
 }
 
-#[derive(Clone, Debug, Deserialize)]
+#[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct MidiConfig {
     /// Name (or part of the name) of the X-Touch MIDI input port.
@@ -37,14 +37,14 @@ impl Default for MidiConfig {
     }
 }
 
-#[derive(Copy, Clone, Debug, PartialEq, Eq, Deserialize)]
+#[derive(Copy, Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(rename_all = "lowercase")]
 pub enum TimeFormat {
     Beats,
     Time,
 }
 
-#[derive(Clone, Debug, Deserialize)]
+#[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct General {
     /// How far one press of Bank Left/Right moves.
@@ -85,7 +85,7 @@ impl Default for General {
 }
 
 // No `deny_unknown_fields` here: serde does not support it together with `flatten`.
-#[derive(Clone, Debug, Deserialize)]
+#[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(default)]
 pub struct Colors {
     #[serde(flatten)]
@@ -93,9 +93,11 @@ pub struct Colors {
     /// Colour for tracks with no custom colour.
     pub uncolored: StripColor,
     /// Strip colour in send mode and plugin mode (overrides track colours).
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub send_mode: Option<StripColor>,
     pub plugin_mode: StripColor,
     /// Name based overrides, first match wins.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
     pub rule: Vec<ColorRule>,
 }
 
@@ -111,7 +113,7 @@ impl Default for Colors {
     }
 }
 
-#[derive(Clone, Debug, Deserialize)]
+#[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct ColorRule {
     /// Case-insensitive part of the track name.
@@ -121,7 +123,7 @@ pub struct ColorRule {
 
 /// A DAW action. In REAPER: a numeric command ID or a named command such as `_SWS_ABOUT`.
 /// Other DAWs use names only (e.g. Ardour's `Transport/ToggleRoll`).
-#[derive(Clone, Debug, PartialEq, Eq, Hash, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Hash, Deserialize, Serialize)]
 #[serde(untagged)]
 pub enum CommandRef {
     Id(i32),
@@ -129,14 +131,14 @@ pub enum CommandRef {
 }
 
 /// Plugin parameter by index (0-based) or by (part of its) name.
-#[derive(Clone, Debug, PartialEq, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Deserialize, Serialize)]
 #[serde(untagged)]
 pub enum ParamRef {
     Index(u32),
     Name(String),
 }
 
-#[derive(Copy, Clone, Debug, PartialEq, Eq, Deserialize, Default)]
+#[derive(Copy, Clone, Debug, PartialEq, Eq, Deserialize, Serialize, Default)]
 #[serde(rename_all = "lowercase")]
 pub enum ParamMode {
     /// Flip between 0 and 1 (or between `value` and 0).
@@ -149,7 +151,7 @@ pub enum ParamMode {
 }
 
 /// Built-in surface functions.
-#[derive(Copy, Clone, Debug, PartialEq, Eq, Hash, Deserialize)]
+#[derive(Copy, Clone, Debug, PartialEq, Eq, Hash, Deserialize, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Builtin {
     None,
@@ -190,20 +192,28 @@ pub enum Builtin {
 
 /// One button binding as written in the config file. Exactly one of
 /// `builtin`, `command`, `fx` or `param` must be given.
-#[derive(Clone, Debug, Default, Deserialize)]
+#[derive(Clone, Debug, Default, Deserialize, Serialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct RawBinding {
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub builtin: Option<Builtin>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub command: Option<CommandRef>,
     /// Open/close the plugin with this name on the selected track.
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub fx: Option<String>,
     /// For `fx`: add the plugin to the track if it isn't there yet.
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub insert: Option<bool>,
     /// Parameter of the plugin page this binding belongs to.
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub param: Option<ParamRef>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub mode: Option<ParamMode>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub value: Option<f64>,
     /// Light the button's LED from the action's toggle state (default: true for commands).
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub led: Option<bool>,
 }
 
@@ -213,6 +223,90 @@ pub enum Action {
     Command { command: CommandRef, led: bool },
     Fx { name: String, insert: bool },
     Param { param: ParamRef, mode: ParamMode, value: f64 },
+}
+
+impl Builtin {
+    /// Every built-in, in the order the editor lists them.
+    pub const ALL: &'static [Builtin] = &[
+        Builtin::None,
+        Builtin::Play,
+        Builtin::Stop,
+        Builtin::Record,
+        Builtin::Rewind,
+        Builtin::FastForward,
+        Builtin::Cycle,
+        Builtin::GoStart,
+        Builtin::GoEnd,
+        Builtin::BankLeft,
+        Builtin::BankRight,
+        Builtin::ChannelLeft,
+        Builtin::ChannelRight,
+        Builtin::ModePan,
+        Builtin::ModeWidth,
+        Builtin::ModeSend,
+        Builtin::ModePlugin,
+        Builtin::ToggleFxWindow,
+        Builtin::Flip,
+        Builtin::NameValue,
+        Builtin::SmpteBeats,
+        Builtin::Zoom,
+        Builtin::Scrub,
+        Builtin::AutoRead,
+        Builtin::AutoWrite,
+        Builtin::AutoTrim,
+        Builtin::AutoTouch,
+        Builtin::AutoLatch,
+        Builtin::Undo,
+        Builtin::Redo,
+        Builtin::UnsoloAll,
+        Builtin::UnmuteAll,
+    ];
+
+    /// Name as written in the config file, e.g. `"fast_forward"`.
+    pub fn name(self) -> String {
+        match toml::Value::try_from(self) {
+            Ok(toml::Value::String(s)) => s,
+            _ => format!("{self:?}"),
+        }
+    }
+
+    /// Plain-language description for the editor.
+    pub fn description(self) -> &'static str {
+        match self {
+            Builtin::None => "Nothing",
+            Builtin::Play => "Play",
+            Builtin::Stop => "Stop",
+            Builtin::Record => "Record",
+            Builtin::Rewind => "Rewind (repeats while held)",
+            Builtin::FastForward => "Fast forward (repeats while held)",
+            Builtin::Cycle => "Toggle loop",
+            Builtin::GoStart => "Go to project start",
+            Builtin::GoEnd => "Go to project end",
+            Builtin::BankLeft => "Previous 8 tracks",
+            Builtin::BankRight => "Next 8 tracks",
+            Builtin::ChannelLeft => "Previous track (plugin mode: previous page)",
+            Builtin::ChannelRight => "Next track (plugin mode: next page)",
+            Builtin::ModePan => "Encoders: pan",
+            Builtin::ModeWidth => "Encoders: stereo width",
+            Builtin::ModeSend => "Encoders: send level (press again for next send)",
+            Builtin::ModePlugin => "Encoders: plugin (press again for next plugin)",
+            Builtin::ToggleFxWindow => "Open / close the plugin window",
+            Builtin::Flip => "Swap faders and encoders",
+            Builtin::NameValue => "Bottom row shows fader values",
+            Builtin::SmpteBeats => "Time display: beats / time",
+            Builtin::Zoom => "Arrows and jog wheel zoom",
+            Builtin::Scrub => "Jog wheel in fine steps",
+            Builtin::AutoRead => "Automation: Read",
+            Builtin::AutoWrite => "Automation: Write",
+            Builtin::AutoTrim => "Automation: Trim/Read",
+            Builtin::AutoTouch => "Automation: Touch",
+            Builtin::AutoLatch => "Automation: Latch",
+            Builtin::Undo => "Undo",
+            Builtin::Redo => "Redo",
+            Builtin::UnsoloAll => "Unsolo all tracks",
+            Builtin::UnmuteAll => "Unmute all tracks",
+        }
+    }
 }
 
 impl RawBinding {
@@ -241,21 +335,25 @@ impl RawBinding {
     }
 }
 
-#[derive(Clone, Debug, Deserialize)]
+#[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(untagged)]
 pub enum RawEncoder {
     Simple(ParamRef),
     Detailed {
         param: ParamRef,
+        #[serde(skip_serializing_if = "Option::is_none")]
         label: Option<String>,
+        #[serde(skip_serializing_if = "Option::is_none")]
         ring: Option<RingModeName>,
+        #[serde(skip_serializing_if = "Option::is_none")]
         step: Option<f64>,
         /// Value set when the encoder is pushed.
+        #[serde(skip_serializing_if = "Option::is_none")]
         default: Option<f64>,
     },
 }
 
-#[derive(Copy, Clone, Debug, Deserialize)]
+#[derive(Copy, Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum RingModeName {
     Dot,
@@ -275,15 +373,16 @@ impl From<RingModeName> for RingMode {
     }
 }
 
-#[derive(Clone, Debug, Deserialize)]
+#[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct RawPluginPage {
     /// Case-insensitive part of the plugin name as the DAW shows it, e.g. "Pro-Q 3" or "ReaComp".
     pub name: String,
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub encoders: Vec<RawEncoder>,
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "HashMap::is_empty")]
     pub buttons: HashMap<String, RawBinding>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub color: Option<StripColor>,
 }
 
@@ -411,7 +510,7 @@ fn merge_bindings(
 }
 
 /// What every button does out of the box. Chosen to match the labels printed on the X-Touch.
-fn default_bindings() -> HashMap<Button, Action> {
+pub fn default_bindings() -> HashMap<Button, Action> {
     use Builtin as B;
     let cmd = |id: i32| Action::Command { command: CommandRef::Id(id), led: true };
     let b = Action::Builtin;
@@ -461,7 +560,8 @@ fn default_bindings() -> HashMap<Button, Action> {
     ])
 }
 
-fn default_shift_bindings() -> HashMap<Button, Action> {
+/// What buttons do with Shift held, out of the box.
+pub fn default_shift_bindings() -> HashMap<Button, Action> {
     use Builtin as B;
     HashMap::from([
         (Button::Rewind, Action::Builtin(B::GoStart)),

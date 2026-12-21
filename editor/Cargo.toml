@@ -1,0 +1,13 @@
+[package]
+name = "chaos-control-editor"
+description = "Settings editor for the Chaos Control X-Touch surface"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+chaos-core = { path = "../core" }
+eframe = "0.38"
+serde = "1"
+toml = "0.8"
+toml_edit = "0.25"
