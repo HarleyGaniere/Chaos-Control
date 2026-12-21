@@ -1,23 +1,11 @@
-[package]
-name = "chaos-control"
+[workspace]
+members = ["core", "reaper"]
+resolver = "3"
+
+[workspace.package]
 version = "0.1.0"
 edition = "2024"
-description = "Chaos Control: native REAPER control surface for the Behringer X-Touch (Mackie Control mode)"
 license = "MIT"
-
-[lib]
-# REAPER only loads extension libraries whose file name starts with "reaper_".
-name = "reaper_chaos_control"
-crate-type = ["cdylib", "rlib"]
-
-[dependencies]
-# Pinned to a known-good commit of reaper-rs (not published in its current form on crates.io).
-reaper-low = { git = "https://github.com/helgoboss/reaper-rs.git", rev = "ff133c7fb8f060834da6c04c460e03472e7a0f82" }
-reaper-medium = { git = "https://github.com/helgoboss/reaper-rs.git", rev = "ff133c7fb8f060834da6c04c460e03472e7a0f82" }
-reaper-macros = { git = "https://github.com/helgoboss/reaper-rs.git", rev = "ff133c7fb8f060834da6c04c460e03472e7a0f82" }
-midir = "0.10"
-serde = { version = "1", features = ["derive"] }
-toml = "0.8"
 
 [profile.release]
 lto = true

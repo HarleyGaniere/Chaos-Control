@@ -1,9 +1,13 @@
-//! The control surface: turns X-Touch input into REAPER changes and keeps every fader,
-//! LED, ring, display and colour on the X-Touch in sync with REAPER.
+//! The control surface: turns X-Touch input into DAW changes and keeps every fader,
+//! LED, ring, display and colour on the X-Touch in sync with the DAW.
 //!
-//! Feedback works by comparing what REAPER currently says with what was last sent, every
-//! time REAPER calls `run()` (about 30 times a second), so the surface never drifts. Volume
-//! and pan changes are also pushed the moment REAPER reports them.
+//! It only talks to the DAW through the [`Daw`] trait, so the same logic drives REAPER,
+//! Ardour or anything else a connector is written for.
+//!
+//! Feedback works by comparing what the DAW currently says with what was last sent, every
+//! time the connector calls [`Surface::run`], so the surface never drifts. Connectors that
+//! get change notifications can also call [`Surface::on_volume_changed`] and
+//! [`Surface::on_pan_changed`] to push those changes immediately.
 
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
@@ -11,16 +15,15 @@ use std::fmt;
 use std::path::PathBuf;
 use std::time::{Duration, Instant, SystemTime};
 
-use reaper_medium::{ControlSurface, GetTouchStateArgs, SetSurfacePanArgs, SetSurfaceVolumeArgs, TouchedParameterType};
-
 use crate::config::{Action, Builtin, CommandRef, Config, DEFAULT_CONFIG, ParamMode, ParamRef, TimeFormat};
-use crate::daw::{AutoMode, Daw, Track, amp_to_db, db_to_amp};
+use crate::daw::{AutoMode, Daw, TouchKind, amp_to_db, db_to_amp};
 use crate::mcu::{self, Button, Input, Led, RingMode, STRIP_CHARS, STRIPS, StripColor};
 use crate::midi_io::Ports;
 
-const CONFIG_FILE: &str = "chaos-control.toml";
-/// All timing uses the clock, not the number of `run()` calls, because how often REAPER calls
-/// `run()` depends on its "control surface display update frequency" preference.
+/// File name of the config file, in the folder the connector chooses.
+pub const CONFIG_FILE: &str = "chaos-control.toml";
+/// All timing uses the clock, not the number of `run()` calls, because how often connectors
+/// call `run()` varies (REAPER: its "control surface display update frequency" preference).
 const SECOND: Duration = Duration::from_secs(1);
 /// An encoder counts as "touched" (for touch automation) this long after its last turn.
 const ENCODER_TOUCH: Duration = Duration::from_millis(500);
@@ -28,11 +31,11 @@ const ENCODER_TOUCH: Duration = Duration::from_millis(500);
 const REPEAT: Duration = Duration::from_millis(100);
 const MASTER: usize = 8;
 
-pub struct Surface {
-    inner: RefCell<Inner>,
+pub struct Surface<D: Daw> {
+    inner: RefCell<Inner<D>>,
 }
 
-impl fmt::Debug for Surface {
+impl<D: Daw> fmt::Debug for Surface<D> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str("Chaos Control surface")
     }
@@ -57,33 +60,39 @@ struct ResolvedParam {
 
 /// The plugin shown in plugin mode, with its parameter list worked out.
 #[derive(Clone, Debug)]
-struct Resolved {
-    track: Track,
+struct Resolved<T> {
+    track: T,
     fx: u32,
     fx_name: String,
     page: Option<usize>,
     params: Vec<ResolvedParam>,
 }
 
-#[derive(Default, Debug)]
-struct PluginState {
-    track: Option<Track>,
+#[derive(Debug)]
+struct PluginState<T> {
+    track: Option<T>,
     fx: u32,
     page: u32,
-    last_focus: Option<(Track, u32)>,
-    last_selected: Option<Track>,
-    resolved: Option<Resolved>,
+    last_focus: Option<(T, u32)>,
+    last_selected: Option<T>,
+    resolved: Option<Resolved<T>>,
+}
+
+impl<T> Default for PluginState<T> {
+    fn default() -> Self {
+        Self { track: None, fx: 0, page: 0, last_focus: None, last_selected: None, resolved: None }
+    }
 }
 
 /// What a fader or encoder currently controls.
 #[derive(Clone, Debug)]
-enum Target {
+enum Target<T> {
     None,
-    Volume(Track),
-    Pan(Track),
-    Width(Track),
-    Send(Track, u32),
-    Param(Track, u32, ResolvedParam),
+    Volume(T),
+    Pan(T),
+    Width(T),
+    Send(T, u32),
+    Param(T, u32, ResolvedParam),
 }
 
 /// Last state sent to the device, so only changes go out.
@@ -99,8 +108,8 @@ struct Sent {
     meters: [u8; STRIPS],
 }
 
-struct Inner {
-    daw: Daw,
+struct Inner<D: Daw> {
+    daw: D,
     config: Config,
     config_path: PathBuf,
     config_mtime: Option<SystemTime>,
@@ -111,7 +120,7 @@ struct Inner {
     next_repeat: Instant,
     bank: u32,
     mode: Mode,
-    plugin: PluginState,
+    plugin: PluginState<D::Track>,
     shift: bool,
     option: bool,
     control: bool,
@@ -126,14 +135,16 @@ struct Inner {
     held: HashSet<Builtin>,
     /// Temporary full-display message: (top row, bottom row, until).
     flash: Option<(String, String, Instant)>,
-    commands: HashMap<String, i32>,
+    /// Actions resolved so far (names are looked up once).
+    commands: HashMap<CommandRef, D::Command>,
     warned: HashSet<String>,
     sent: Sent,
 }
 
-impl Surface {
-    pub fn new(daw: Daw) -> Surface {
-        let config_path = PathBuf::from(daw.resource_path()).join(CONFIG_FILE);
+impl<D: Daw> Surface<D> {
+    /// `config_path` is the full path of the config file; it is created from the bundled
+    /// example if it doesn't exist.
+    pub fn new(daw: D, config_path: PathBuf) -> Surface<D> {
         let mut inner = Inner {
             daw,
             config: Config::default(),
@@ -168,40 +179,43 @@ impl Surface {
         Surface { inner: RefCell::new(inner) }
     }
 
-    /// Blank the device. Called when REAPER shuts down.
-    pub fn shutdown(&self) {
+    /// Process input and update the device. Call regularly (REAPER: from its `Run()` callback).
+    ///
+    /// Re-entrant calls (the DAW calling back into the surface while it is busy) are skipped
+    /// instead of aliasing the state.
+    pub fn run(&self) {
         if let Ok(mut inner) = self.inner.try_borrow_mut() {
-            inner.blank();
+            inner.run();
         }
     }
-}
 
-impl ControlSurface for Surface {
-    fn run(&mut self) {
-        // Borrow through the RefCell (not get_mut) so callbacks REAPER makes while we are
-        // inside run() see the borrow and back off instead of aliasing the state.
-        self.inner.borrow_mut().run();
-    }
-
-    fn set_surface_volume(&self, _args: SetSurfaceVolumeArgs) {
-        // Fails (and is skipped) if the change came from us; `run()` catches up anyway.
+    /// A track volume changed in the DAW: move the motor faders now instead of on the next run.
+    /// Skipped if the change came from the surface itself.
+    pub fn on_volume_changed(&self) {
         if let Ok(mut inner) = self.inner.try_borrow_mut() {
             inner.refresh_faders();
         }
     }
 
-    fn set_surface_pan(&self, _args: SetSurfacePanArgs) {
+    /// A track pan changed in the DAW: update the encoder rings now.
+    pub fn on_pan_changed(&self) {
         if let Ok(mut inner) = self.inner.try_borrow_mut() {
             inner.refresh_rings();
         }
     }
 
-    fn get_touch_state(&self, args: GetTouchStateArgs) -> bool {
+    /// Whether a hand is on the control for this track parameter (for touch automation).
+    pub fn is_touched(&self, track: D::Track, kind: TouchKind) -> bool {
         match self.inner.try_borrow() {
-            Ok(inner) => {
-                Track::from_reaper(args.track.as_ptr()).is_some_and(|t| inner.is_touched(t, args.parameter_type))
-            }
+            Ok(inner) => inner.is_touched(track, kind),
             Err(_) => false,
+        }
+    }
+
+    /// Blank the device (the DAW is closing).
+    pub fn shutdown(&self) {
+        if let Ok(mut inner) = self.inner.try_borrow_mut() {
+            inner.blank();
         }
     }
 }
@@ -235,41 +249,37 @@ fn short_fx_name(name: &str) -> String {
     name.trim().to_string()
 }
 
-fn same_track(a: Option<Track>, b: Option<Track>) -> bool {
-    a == b
-}
-
-impl Inner {
+impl<D: Daw> Inner<D> {
     // ------------------------------------------------------------------
     // Config and connection
     // ------------------------------------------------------------------
 
     fn warn_once(&mut self, msg: String) {
         if self.warned.insert(msg.clone()) {
-            self.daw.console(&msg);
+            self.daw.log(&msg);
         }
     }
 
     fn load_config(&mut self, first: bool) {
         if !self.config_path.exists() {
             if let Err(e) = std::fs::write(&self.config_path, DEFAULT_CONFIG) {
-                self.daw.console(&format!("could not create {}: {e}", self.config_path.display()));
+                self.daw.log(&format!("could not create {}: {e}", self.config_path.display()));
                 return;
             }
-            self.daw.console(&format!("created config file {}", self.config_path.display()));
+            self.daw.log(&format!("created config file {}", self.config_path.display()));
         }
         self.config_mtime = std::fs::metadata(&self.config_path).and_then(|m| m.modified()).ok();
         let text = match std::fs::read_to_string(&self.config_path) {
             Ok(t) => t,
             Err(e) => {
-                self.daw.console(&format!("could not read {}: {e}", self.config_path.display()));
+                self.daw.log(&format!("could not read {}: {e}", self.config_path.display()));
                 return;
             }
         };
         match Config::parse(&text) {
             Ok((config, warnings)) => {
                 for w in &warnings {
-                    self.daw.console(w);
+                    self.daw.log(w);
                 }
                 let midi_changed =
                     config.midi.input != self.config.midi.input || config.midi.output != self.config.midi.output;
@@ -279,14 +289,14 @@ impl Inner {
                 self.warned.clear();
                 self.plugin.resolved = None;
                 if !first {
-                    self.daw.console("config reloaded");
+                    self.daw.log("config reloaded");
                     if midi_changed {
                         self.ports = None;
                         self.next_connect = self.now;
                     }
                 }
             }
-            Err(e) => self.daw.console(&format!("config error, keeping previous settings:\n{e}")),
+            Err(e) => self.daw.log(&format!("config error, keeping previous settings:\n{e}")),
         }
     }
 
@@ -300,7 +310,7 @@ impl Inner {
     fn connect(&mut self) {
         match Ports::open(&self.config.midi.input, &self.config.midi.output) {
             Ok(ports) => {
-                self.daw.console(&format!("connected (in: {}, out: {})", ports.names.0, ports.names.1));
+                self.daw.log(&format!("connected (in: {}, out: {})", ports.names.0, ports.names.1));
                 self.ports = Some(ports);
                 self.sent = Sent::default();
                 self.touched = [false; 9];
@@ -316,7 +326,7 @@ impl Inner {
         if let Some(ports) = &mut self.ports
             && let Err(e) = ports.send(msg)
         {
-            self.daw.console(&format!("MIDI output failed ({e}), reconnecting"));
+            self.daw.log(&format!("MIDI output failed ({e}), reconnecting"));
             self.ports = None;
             self.next_connect = self.now + SECOND;
         }
@@ -348,7 +358,7 @@ impl Inner {
                     Ok(Some(i)) => inputs.push(i),
                     Ok(None) => break,
                     Err(_) => {
-                        self.daw.console("MIDI input closed, reconnecting");
+                        self.daw.log("MIDI input closed, reconnecting");
                         self.ports = None;
                         self.next_connect = self.now + SECOND;
                         return;
@@ -388,7 +398,7 @@ impl Inner {
         self.bank = self.bank.min(count.saturating_sub(STRIPS as u32));
     }
 
-    fn strip_track(&self, strip: usize) -> Option<Track> {
+    fn strip_track(&self, strip: usize) -> Option<D::Track> {
         if strip == MASTER {
             return Some(self.daw.master());
         }
@@ -408,9 +418,9 @@ impl Inner {
             }
         }
         let selected = self.daw.selected_tracks().first().copied();
-        if !same_track(selected, self.plugin.last_selected) {
+        if selected != self.plugin.last_selected {
             self.plugin.last_selected = selected;
-            if !changed_by_focus && selected.is_some() && !same_track(selected, self.plugin.track) {
+            if !changed_by_focus && selected.is_some() && selected != self.plugin.track {
                 self.plugin.track = selected;
                 self.plugin.fx = 0;
                 self.plugin.page = 0;
@@ -453,7 +463,7 @@ impl Inner {
         }
     }
 
-    fn resolve_param(&self, track: Track, fx: u32, param: &ParamRef) -> Option<u32> {
+    fn resolve_param(&self, track: D::Track, fx: u32, param: &ParamRef) -> Option<u32> {
         let count = self.daw.param_count(track, fx);
         match param {
             ParamRef::Index(i) => (*i < count).then_some(*i),
@@ -469,7 +479,7 @@ impl Inner {
         }
     }
 
-    fn resolve_plugin(&mut self, track: Track, fx: u32, fx_name: String) -> Resolved {
+    fn resolve_plugin(&mut self, track: D::Track, fx: u32, fx_name: String) -> Resolved<D::Track> {
         let page = self.config.plugins.iter().position(|p| fx_name.to_lowercase().contains(&p.name.to_lowercase()));
         let mut params = Vec::new();
         let mut missing = Vec::new();
@@ -518,7 +528,7 @@ impl Inner {
         self.flash = Some((top, bottom, self.now + SECOND * 3 / 2));
     }
 
-    fn mode_target(&self, strip: usize) -> Target {
+    fn mode_target(&self, strip: usize) -> Target<D::Track> {
         if self.mode == Mode::Plugin {
             let Some(r) = &self.plugin.resolved else { return Target::None };
             let i = self.plugin.page as usize * STRIPS + strip;
@@ -536,7 +546,7 @@ impl Inner {
         }
     }
 
-    fn fader_target(&self, strip: usize) -> Target {
+    fn fader_target(&self, strip: usize) -> Target<D::Track> {
         if strip == MASTER {
             return Target::Volume(self.daw.master());
         }
@@ -549,7 +559,7 @@ impl Inner {
         }
     }
 
-    fn encoder_target(&self, strip: usize) -> Target {
+    fn encoder_target(&self, strip: usize) -> Target<D::Track> {
         if self.flip {
             return match self.strip_track(strip) {
                 Some(t) => Target::Volume(t),
@@ -564,7 +574,7 @@ impl Inner {
     // ------------------------------------------------------------------
 
     /// Current value in 0..1.
-    fn value(&self, target: &Target) -> f64 {
+    fn value(&self, target: &Target<D::Track>) -> f64 {
         match target {
             Target::None => 0.0,
             Target::Volume(t) => self.daw.volume_to_fader(self.daw.vol_pan(*t).0),
@@ -575,7 +585,7 @@ impl Inner {
         }
     }
 
-    fn text(&self, target: &Target) -> String {
+    fn text(&self, target: &Target<D::Track>) -> String {
         match target {
             Target::None => String::new(),
             Target::Volume(t) => fmt_db(self.daw.vol_pan(*t).0),
@@ -593,7 +603,7 @@ impl Inner {
         }
     }
 
-    fn set_value(&self, target: &Target, v: f64) {
+    fn set_value(&self, target: &Target<D::Track>, v: f64) {
         let v = v.clamp(0.0, 1.0);
         match target {
             Target::None => {}
@@ -605,7 +615,7 @@ impl Inner {
         }
     }
 
-    fn nudge(&self, target: &Target, ticks: i8) {
+    fn nudge(&self, target: &Target<D::Track>, ticks: i8) {
         let fine = if self.shift { self.config.general.fine_divisor.max(1.0) } else { 1.0 };
         let ticks = ticks as f64;
         let step_db = |volume: f64| {
@@ -636,7 +646,7 @@ impl Inner {
         }
     }
 
-    fn push(&self, target: &Target) {
+    fn push(&self, target: &Target<D::Track>) {
         match target {
             Target::None => {}
             Target::Volume(t) => self.daw.set_volume(*t, 1.0),
@@ -651,7 +661,7 @@ impl Inner {
         }
     }
 
-    fn ring(&self, target: &Target) -> (RingMode, f64, bool) {
+    fn ring(&self, target: &Target<D::Track>) -> (RingMode, f64, bool) {
         match target {
             Target::None => (RingMode::Dot, 0.0, false),
             Target::Pan(t) => {
@@ -667,11 +677,11 @@ impl Inner {
         }
     }
 
-    fn is_touched(&self, track: Track, kind: TouchedParameterType) -> bool {
-        let matches = |target: &Target| match (target, kind) {
-            (Target::Volume(t), TouchedParameterType::Volume) => *t == track,
-            (Target::Pan(t), TouchedParameterType::Pan) => *t == track,
-            (Target::Width(t), TouchedParameterType::Width) => *t == track,
+    fn is_touched(&self, track: D::Track, kind: TouchKind) -> bool {
+        let matches = |target: &Target<D::Track>| match (target, kind) {
+            (Target::Volume(t), TouchKind::Volume) => *t == track,
+            (Target::Pan(t), TouchKind::Pan) => *t == track,
+            (Target::Width(t), TouchKind::Width) => *t == track,
             _ => false,
         };
         for strip in 0..=MASTER {
@@ -734,7 +744,7 @@ impl Inner {
                 let i = (i as usize).min(MASTER);
                 self.touched[i] = pressed;
                 if !pressed {
-                    // Snap the fader to REAPER's value once released.
+                    // Snap the fader to the DAW's value once released.
                     self.sent.faders[i] = None;
                 }
             }
@@ -791,20 +801,15 @@ impl Inner {
         self.config.buttons.get(&button).cloned()
     }
 
-    fn command_id(&mut self, command: &CommandRef) -> i32 {
-        match command {
-            CommandRef::Id(id) => *id,
-            CommandRef::Name(name) => {
-                if let Some(&id) = self.commands.get(name) {
-                    return id;
-                }
-                let id = self.daw.lookup_command(name);
-                if id != 0 {
-                    self.commands.insert(name.clone(), id);
-                }
-                id
-            }
+    /// Resolve an action, remembering successful lookups. Failed ones are retried each time,
+    /// because scripts and extensions can register their actions later.
+    fn command(&mut self, command: &CommandRef) -> Option<D::Command> {
+        if let Some(&c) = self.commands.get(command) {
+            return Some(c);
         }
+        let c = self.daw.resolve_command(command)?;
+        self.commands.insert(command.clone(), c);
+        Some(c)
     }
 
     fn perform(&mut self, action: &Action, pressed: bool) {
@@ -820,11 +825,11 @@ impl Inner {
                 if !pressed {
                     return;
                 }
-                let id = self.command_id(command);
-                if id == 0 {
-                    self.warn_once(format!("action {command:?} not found (is the extension or script installed?)"));
-                } else {
-                    self.daw.run_command(id);
+                match self.command(command) {
+                    Some(c) => self.daw.run_command(c),
+                    None => {
+                        self.warn_once(format!("action {command:?} not found (is the extension or script installed?)"))
+                    }
                 }
             }
             Action::Fx { name, insert } => {
@@ -1102,11 +1107,8 @@ impl Inner {
         let on = |b: bool| if b { Led::On } else { Led::Off };
         match action {
             Action::Command { command, led: true } => {
-                let id = match command {
-                    CommandRef::Id(id) => *id,
-                    CommandRef::Name(n) => self.commands.get(n).copied().unwrap_or(0),
-                };
-                on(id != 0 && self.daw.command_state(id) == 1)
+                let c = self.commands.get(command).copied().or_else(|| self.daw.resolve_command(command));
+                on(c.and_then(|c| self.daw.command_state(c)) == Some(true))
             }
             Action::Command { .. } => Led::Off,
             Action::Fx { name, .. } => {
@@ -1144,11 +1146,11 @@ impl Inner {
                     Builtin::NameValue => on(self.show_values),
                     Builtin::Zoom => on(self.zoom),
                     Builtin::Scrub => on(self.scrub),
-                    Builtin::AutoTrim => on(first_selected_mode() == Some(0)),
-                    Builtin::AutoRead => on(first_selected_mode() == Some(1)),
-                    Builtin::AutoTouch => on(first_selected_mode() == Some(2)),
-                    Builtin::AutoWrite => on(first_selected_mode() == Some(3)),
-                    Builtin::AutoLatch => on(matches!(first_selected_mode(), Some(4) | Some(5))),
+                    Builtin::AutoTrim => on(first_selected_mode() == Some(Some(AutoMode::TrimRead))),
+                    Builtin::AutoRead => on(first_selected_mode() == Some(Some(AutoMode::Read))),
+                    Builtin::AutoTouch => on(first_selected_mode() == Some(Some(AutoMode::Touch))),
+                    Builtin::AutoWrite => on(first_selected_mode() == Some(Some(AutoMode::Write))),
+                    Builtin::AutoLatch => on(first_selected_mode() == Some(Some(AutoMode::Latch))),
                     Builtin::UnsoloAll => on(self.daw.any_solo()),
                     Builtin::ToggleFxWindow => {
                         on(self.plugin.resolved.as_ref().is_some_and(|r| self.daw.fx_is_open(r.track, r.fx)))
@@ -1167,7 +1169,7 @@ impl Inner {
         let mut leds: Vec<(Button, Led)> = Vec::with_capacity(128);
         for strip in 0..STRIPS as u8 {
             let track = self.strip_track(strip as usize);
-            let state = |f: &dyn Fn(Track) -> bool| on(track.is_some_and(f));
+            let state = |f: &dyn Fn(D::Track) -> bool| on(track.is_some_and(f));
             leds.push((Button::Rec(strip), state(&|t| self.daw.is_armed(t))));
             leds.push((Button::Solo(strip), state(&|t| self.daw.is_soloed(t))));
             leds.push((Button::Mute(strip), state(&|t| self.daw.is_muted(t))));
@@ -1258,7 +1260,7 @@ impl Inner {
         }
     }
 
-    /// Turn everything off (REAPER is closing).
+    /// Turn everything off (the DAW is closing).
     fn blank(&mut self) {
         if self.ports.is_none() {
             return;
@@ -1288,6 +1290,7 @@ impl Inner {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::mock::{MASTER as MASTER_TRACK, MockDaw, MockFx};
 
     #[test]
     fn formatting() {
@@ -1298,5 +1301,161 @@ mod tests {
         assert_eq!(fmt_pan(1.0), "R100");
         assert_eq!(short_fx_name("VST3: Pro-Q 3 (FabFilter)"), "Pro-Q 3");
         assert_eq!(short_fx_name("JS: ReaComp"), "ReaComp");
+    }
+
+    /// A surface (without MIDI ports) on a mock DAW with `tracks` tracks and the given config.
+    fn surface(tracks: usize, config: &str) -> Inner<MockDaw> {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        static N: AtomicUsize = AtomicUsize::new(0);
+        let dir = std::env::temp_dir().join(format!(
+            "chaos-control-test-{}-{}",
+            std::process::id(),
+            N.fetch_add(1, Ordering::SeqCst)
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join(CONFIG_FILE);
+        std::fs::write(&path, config).unwrap();
+        Surface::new(MockDaw::with_tracks(tracks), path).inner.into_inner()
+    }
+
+    fn press(s: &mut Inner<MockDaw>, button: Button) {
+        s.handle(Input::Button { button, pressed: true });
+        s.handle(Input::Button { button, pressed: false });
+    }
+
+    fn state(s: &Inner<MockDaw>) -> std::cell::Ref<'_, crate::mock::MockState> {
+        s.daw.state.borrow()
+    }
+
+    #[test]
+    fn faders_follow_the_bank() {
+        let mut s = surface(20, "");
+        s.handle(Input::Fader { strip: 2, value: mcu::FADER_MAX });
+        assert_eq!(state(&s).tracks[2].volume, 2.0);
+
+        press(&mut s, Button::BankRight);
+        assert_eq!(s.bank, 8);
+        s.handle(Input::Fader { strip: 0, value: 0 });
+        assert_eq!(state(&s).tracks[8].volume, 0.0);
+
+        // The last bank shows the last 8 tracks instead of running past the end.
+        press(&mut s, Button::BankRight);
+        assert_eq!(s.bank, 12);
+        press(&mut s, Button::ChannelLeft);
+        assert_eq!(s.bank, 11);
+
+        s.handle(Input::Fader { strip: 8, value: mcu::FADER_MAX / 2 });
+        assert!((state(&s).master.volume - 1.0).abs() < 0.001);
+    }
+
+    #[test]
+    fn encoders_pan_with_fine_steps_on_shift() {
+        let mut s = surface(8, "[general]\npan_step = 0.02\nfine_divisor = 4.0\n");
+        s.handle(Input::Encoder { strip: 1, delta: 5 });
+        assert!((state(&s).tracks[1].pan - 0.1).abs() < 1e-9);
+        s.handle(Input::Button { button: Button::Shift, pressed: true });
+        s.handle(Input::Encoder { strip: 1, delta: -5 });
+        assert!((state(&s).tracks[1].pan - 0.075).abs() < 1e-9);
+        // Pushing the encoder centres the pan.
+        s.handle(Input::Button { button: Button::VPotPush(1), pressed: true });
+        assert_eq!(state(&s).tracks[1].pan, 0.0);
+    }
+
+    #[test]
+    fn strip_buttons() {
+        let mut s = surface(8, "");
+        press(&mut s, Button::Mute(3));
+        press(&mut s, Button::Solo(4));
+        press(&mut s, Button::Rec(5));
+        press(&mut s, Button::Select(1));
+        s.handle(Input::Button { button: Button::Shift, pressed: true });
+        press(&mut s, Button::Select(2));
+        let st = state(&s);
+        assert!(st.tracks[3].muted && st.tracks[4].soloed && st.tracks[5].armed);
+        assert!(st.tracks[1].selected && st.tracks[2].selected && !st.tracks[0].selected);
+    }
+
+    #[test]
+    fn fader_touch_is_reported_for_automation() {
+        let mut s = surface(8, "");
+        s.handle(Input::Button { button: Button::FaderTouch(1), pressed: true });
+        assert!(s.is_touched(1, TouchKind::Volume));
+        assert!(!s.is_touched(1, TouchKind::Pan));
+        assert!(!s.is_touched(0, TouchKind::Volume));
+        s.handle(Input::Button { button: Button::FaderTouch(1), pressed: false });
+        assert!(!s.is_touched(1, TouchKind::Volume));
+        s.handle(Input::Button { button: Button::FaderTouch(8), pressed: true });
+        assert!(s.is_touched(MASTER_TRACK, TouchKind::Volume));
+    }
+
+    #[test]
+    fn flip_swaps_faders_and_encoders() {
+        let mut s = surface(8, "");
+        press(&mut s, Button::Flip);
+        s.handle(Input::Fader { strip: 0, value: mcu::FADER_MAX });
+        assert_eq!(state(&s).tracks[0].pan, 1.0);
+        assert_eq!(state(&s).tracks[0].volume, 1.0);
+    }
+
+    #[test]
+    fn action_buttons() {
+        let mut s = surface(
+            8,
+            "[buttons]\nf1 = { command = 40044 }\nf2 = { command = \"_KNOWN\" }\nf3 = { command = \"_MISSING\" }\n",
+        );
+        press(&mut s, Button::F1);
+        press(&mut s, Button::F2);
+        press(&mut s, Button::F3);
+        assert_eq!(state(&s).commands_run, vec![40044, 55555]);
+        assert!(state(&s).log.iter().any(|l| l.contains("_MISSING")), "{:?}", state(&s).log);
+        // Cycle is a built-in by default.
+        press(&mut s, Button::Cycle);
+        assert!(state(&s).repeat);
+    }
+
+    #[test]
+    fn plugin_page_maps_encoders_and_buttons() {
+        let config = r#"
+            [[plugin]]
+            name = "ReaComp"
+            encoders = ["Ratio", { param = 0, label = "Thr", default = 0.25 }]
+            buttons = { f8 = { param = "Bypass" } }
+        "#;
+        let mut s = surface(4, config);
+        s.daw.state.borrow_mut().tracks[2].fx.push(MockFx {
+            name: "VST: ReaComp (Cockos)".into(),
+            params: vec![("Thresh".into(), 0.5), ("Ratio".into(), 0.5), ("Bypass".into(), 0.0)],
+            open: false,
+        });
+        press(&mut s, Button::Select(2));
+        press(&mut s, Button::Plugin);
+        s.update_plugin();
+        assert_eq!(s.mode, Mode::Plugin);
+
+        s.handle(Input::Encoder { strip: 0, delta: 10 });
+        s.handle(Input::Button { button: Button::VPotPush(1), pressed: true });
+        press(&mut s, Button::F8);
+        let params = state(&s).tracks[2].fx[0].params.clone();
+        assert!((params[1].1 - 0.6).abs() < 1e-9, "Ratio: {params:?}");
+        assert_eq!(params[0].1, 0.25, "Thresh reset to its default");
+        assert_eq!(params[2].1, 1.0, "Bypass toggled on");
+
+        // Switching plugins first shows the plugin name for a moment.
+        assert_eq!(s.display_rows()[0][0].trim(), "ReaComp");
+        s.flash = None;
+        let rows = s.display_rows();
+        assert_eq!(rows[0][0].trim(), "Ratio");
+        assert_eq!(rows[0][1].trim(), "Thr");
+    }
+
+    #[test]
+    fn fx_button_opens_plugin_and_enters_plugin_mode() {
+        let mut s = surface(4, "[buttons]\nf1 = { fx = \"ReaEQ\" }\n");
+        press(&mut s, Button::Select(0));
+        press(&mut s, Button::F1);
+        assert_eq!(s.mode, Mode::Plugin);
+        assert!(state(&s).tracks[0].fx[0].open, "inserted and opened");
+        press(&mut s, Button::F1);
+        assert!(!state(&s).tracks[0].fx[0].open, "second press closes it");
     }
 }

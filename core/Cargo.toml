@@ -1,0 +1,11 @@
+[package]
+name = "chaos-core"
+description = "Chaos Control: DAW-independent Behringer X-Touch surface logic"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+midir = "0.10"
+serde = { version = "1", features = ["derive"] }
+toml = "0.8"

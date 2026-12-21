@@ -107,14 +107,21 @@ buttons = { f8 = { param = "Bypass" }, f7 = { param = 12, mode = "momentary" } }
 
 ## Project layout
 
+Chaos Control is split into a DAW-independent core and one connector per DAW, so the same surface logic, config file and mappings can drive other DAWs (Ardour is planned).
+
 | File | Contents |
 |---|---|
-| `src/mcu.rs` | X-Touch / Mackie protocol: button notes, faders, rings, meters, displays, colours |
-| `src/surface.rs` | Surface logic: modes, banking, input handling, feedback |
-| `src/config.rs` | Config file format and default bindings |
-| `src/color.rs` | Track colour to strip colour matching |
-| `src/daw.rs` | Wrapper around the REAPER API calls the surface uses |
-| `src/midi_io.rs` | MIDI ports, with input passed to REAPER's main thread |
+| `core/src/daw.rs` | The `Daw` interface: everything the surface needs from a DAW |
+| `core/src/surface.rs` | Surface logic: modes, banking, input handling, feedback |
+| `core/src/mcu.rs` | X-Touch / Mackie protocol: button notes, faders, rings, meters, displays, colours |
+| `core/src/config.rs` | Config file format and default bindings |
+| `core/src/color.rs` | Track colour to strip colour matching |
+| `core/src/midi_io.rs` | MIDI ports, with input passed to the DAW's main thread |
+| `core/src/mock.rs` | An in-memory DAW the tests drive the surface against |
+| `reaper/src/reaper_daw.rs` | REAPER connector: the `Daw` interface on top of REAPER's API |
+| `reaper/src/lib.rs` | REAPER extension entry point and control surface callbacks |
+
+To add a DAW, implement `chaos_core::Daw` for it and call `Surface::run` regularly.
 
 Run the unit tests with:
 

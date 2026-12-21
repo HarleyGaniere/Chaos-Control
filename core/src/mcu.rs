@@ -1,6 +1,6 @@
 //! Mackie Control protocol as spoken by the Behringer X-Touch in "MC" mode.
 //!
-//! Everything in here is pure (no REAPER, no MIDI ports) so it can be unit tested.
+//! Everything in here is pure (no DAW, no MIDI ports) so it can be unit tested.
 
 /// Number of channel strips on the X-Touch (the master fader is handled separately).
 pub const STRIPS: usize = 8;

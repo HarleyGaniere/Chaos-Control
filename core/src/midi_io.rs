@@ -1,5 +1,5 @@
 //! MIDI ports. Input arrives on midir's own thread and is queued; the surface drains the
-//! queue on REAPER's main thread, where all REAPER API calls must happen.
+//! queue on the DAW's main thread, where all DAW calls must happen.
 
 use std::fmt;
 use std::sync::mpsc::{self, Receiver, TryRecvError};
@@ -63,10 +63,10 @@ impl Ports {
                 },
                 (),
             )
-            .map_err(|e| format!("cannot open MIDI input \"{}\": {e} (is it enabled in REAPER's MIDI preferences or used by another surface?)", in_names[in_idx]))?;
+            .map_err(|e| format!("cannot open MIDI input \"{}\": {e} (is it enabled in the DAW's MIDI settings or used by another program?)", in_names[in_idx]))?;
         let conn_out = midi_out
             .connect(&out_ports[out_idx], "x-touch-out")
-            .map_err(|e| format!("cannot open MIDI output \"{}\": {e} (is it enabled in REAPER's MIDI preferences or used by another surface?)", out_names[out_idx]))?;
+            .map_err(|e| format!("cannot open MIDI output \"{}\": {e} (is it enabled in the DAW's MIDI settings or used by another program?)", out_names[out_idx]))?;
 
         Ok(Ports { out: conn_out, _in: conn_in, rx, names: (in_names[in_idx].clone(), out_names[out_idx].clone()) })
     }

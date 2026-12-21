@@ -1,4 +1,5 @@
-//! User configuration, loaded from `chaos-control.toml` in the REAPER resource folder.
+//! User configuration, loaded from `chaos-control.toml` (the connector decides where it lives;
+//! for REAPER it is the REAPER resource folder).
 
 use std::collections::HashMap;
 
@@ -8,7 +9,7 @@ use crate::color::ColorMatching;
 use crate::mcu::{Button, RingMode, StripColor};
 
 /// The commented example config, also written out on first start.
-pub const DEFAULT_CONFIG: &str = include_str!("../config/chaos-control.toml");
+pub const DEFAULT_CONFIG: &str = include_str!("../../config/chaos-control.toml");
 
 #[derive(Debug, Default, Deserialize)]
 #[serde(default, deny_unknown_fields)]
@@ -118,8 +119,9 @@ pub struct ColorRule {
     pub color: StripColor,
 }
 
-/// REAPER action: numeric command ID or a named command such as `_SWS_ABOUT` or `_RS1234...`.
-#[derive(Clone, Debug, PartialEq, Deserialize)]
+/// A DAW action. In REAPER: a numeric command ID or a named command such as `_SWS_ABOUT`.
+/// Other DAWs use names only (e.g. Ardour's `Transport/ToggleRoll`).
+#[derive(Clone, Debug, PartialEq, Eq, Hash, Deserialize)]
 #[serde(untagged)]
 pub enum CommandRef {
     Id(i32),
@@ -276,7 +278,7 @@ impl From<RingModeName> for RingMode {
 #[derive(Clone, Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct RawPluginPage {
-    /// Case-insensitive part of the plugin name as REAPER shows it, e.g. "Pro-Q 3" or "ReaComp".
+    /// Case-insensitive part of the plugin name as the DAW shows it, e.g. "Pro-Q 3" or "ReaComp".
     pub name: String,
     #[serde(default)]
     pub encoders: Vec<RawEncoder>,

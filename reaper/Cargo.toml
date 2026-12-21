@@ -1,0 +1,18 @@
+[package]
+name = "chaos-reaper"
+description = "Chaos Control: REAPER connector (a REAPER extension)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lib]
+# REAPER only loads extension libraries whose file name starts with "reaper_".
+name = "reaper_chaos_control"
+crate-type = ["cdylib"]
+
+[dependencies]
+chaos-core = { path = "../core" }
+# Pinned to a known-good commit of reaper-rs (not published in its current form on crates.io).
+reaper-low = { git = "https://github.com/helgoboss/reaper-rs.git", rev = "ff133c7fb8f060834da6c04c460e03472e7a0f82" }
+reaper-medium = { git = "https://github.com/helgoboss/reaper-rs.git", rev = "ff133c7fb8f060834da6c04c460e03472e7a0f82" }
+reaper-macros = { git = "https://github.com/helgoboss/reaper-rs.git", rev = "ff133c7fb8f060834da6c04c460e03472e7a0f82" }

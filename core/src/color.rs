@@ -1,4 +1,4 @@
-//! Mapping REAPER's 24-bit track colours onto the 8 X-Touch scribble strip colours.
+//! Mapping 24-bit DAW track colours onto the 8 X-Touch scribble strip colours.
 
 use crate::mcu::StripColor;
 
