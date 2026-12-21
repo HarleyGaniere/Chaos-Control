@@ -91,6 +91,12 @@ In the Plugin pages tab:
 - **Load preset…** adds a preset's page, replacing a page with the same name. "Load all FabFilter presets" loads a whole subfolder.
 - **Save page as preset** writes the selected page to the folder.
 
+The bundled presets use Shift for a second layer:
+
+- **Pro-Q 3:** F1–F8 switch bands 1–8 on and off; Shift+F1–F8 add a band (press again to remove it).
+- **Pro-MB, Saturn 2:** F1–F6 switch bands on and off; Shift+F1–F6 solo them.
+- **Presets with F8 = bypass:** hold Shift+F8 to hear the plugin bypassed, for quick A/B.
+
 Bundled presets (in [`presets/`](presets/)): FabFilter Pro-Q 3, Pro-C 2, Pro-L 2, Pro-MB, Pro-DS, Pro-G, Pro-R, Pro-R 2, Saturn 2, Timeless 3, Volcano 3, Simplon, Micro, One and Twin 3. Their parameter names follow FabFilter's naming but haven't all been checked against every plugin version. Load one, open the plugin once on the X-Touch, and fix anything marked ⚠ by picking the right parameter.
 
 When several pages match a plugin, the one with the longest name wins, so a "Pro-R 2" page is used for Pro-R 2 even when a "Pro-R" page exists.
@@ -147,7 +153,10 @@ encoders = [
   "Output Level",          # by (part of) the name
 ]
 buttons = { f8 = { param = "Bypass" }, f7 = { param = 12, mode = "momentary" } }
+shift_buttons = { f8 = { param = "Bypass", mode = "momentary" } }   # hold Shift+F8 to A/B
 ```
+
+`shift_buttons` are the page's functions while Shift is held. A button without one does its global Shift function, or else its page function. In the editor, switch the page buttons to "With Shift held" to set them.
 
 ## Troubleshooting
 

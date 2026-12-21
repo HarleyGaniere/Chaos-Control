@@ -134,6 +134,8 @@ struct Inner<D: Daw> {
     scrub: bool,
     time_format: TimeFormat,
     held: HashSet<Builtin>,
+    /// What each held button did when pressed, so its release goes to the same action.
+    pressed_actions: HashMap<Button, Action>,
     /// Temporary full-display message: (top row, bottom row, until).
     flash: Option<(String, String, Instant)>,
     /// Actions resolved so far (names are looked up once).
@@ -179,6 +181,7 @@ impl<D: Daw> Surface<D> {
             scrub: false,
             time_format: TimeFormat::Beats,
             held: HashSet::new(),
+            pressed_actions: HashMap::new(),
             flash: None,
             commands: HashMap::new(),
             warned: HashSet::new(),
@@ -806,24 +809,40 @@ impl<D: Daw> Inner<D> {
                 }
             }
             _ => {
-                if let Some(action) = self.action_for(button) {
+                // A release goes to what the press did, even if Shift or the page changed since.
+                let action = if pressed {
+                    let action = self.action_for(button);
+                    match &action {
+                        Some(a) => self.pressed_actions.insert(button, a.clone()),
+                        None => self.pressed_actions.remove(&button),
+                    };
+                    action
+                } else {
+                    self.pressed_actions.remove(&button).or_else(|| self.action_for(button))
+                };
+                if let Some(action) = action {
                     self.perform(&action, pressed);
                 }
             }
         }
     }
 
-    /// Plugin page bindings win, then Shift bindings (while Shift is held), then normal ones.
+    /// While Shift is held: the plugin page's Shift binding, then the global Shift binding.
+    /// Then the plugin page's binding, then the normal one.
     fn action_for(&self, button: Button) -> Option<Action> {
-        if self.mode == Mode::Plugin
-            && let Some(page) = self.plugin.resolved.as_ref().and_then(|r| r.page)
-            && let Some(a) = self.config.plugins[page].buttons.get(&button)
-        {
-            return Some(a.clone());
+        let page = match self.mode {
+            Mode::Plugin => self.plugin.resolved.as_ref().and_then(|r| r.page).map(|p| &self.config.plugins[p]),
+            _ => None,
+        };
+        if self.shift {
+            if let Some(a) = page.and_then(|p| p.shift_buttons.get(&button)) {
+                return Some(a.clone());
+            }
+            if let Some(a) = self.config.shift_buttons.get(&button) {
+                return Some(a.clone());
+            }
         }
-        if self.shift
-            && let Some(a) = self.config.shift_buttons.get(&button)
-        {
+        if let Some(a) = page.and_then(|p| p.buttons.get(&button)) {
             return Some(a.clone());
         }
         self.config.buttons.get(&button).cloned()
@@ -1477,6 +1496,45 @@ mod tests {
         let rows = s.display_rows();
         assert_eq!(rows[0][0].trim(), "Ratio");
         assert_eq!(rows[0][1].trim(), "Thr");
+    }
+
+    #[test]
+    fn plugin_page_shift_layer() {
+        let config = r#"
+            [shift_buttons]
+            f2 = { builtin = "flip" }
+
+            [[plugin]]
+            name = "Pro-Q 3"
+            buttons = { f1 = { param = "Band 1 Enabled" }, f2 = { param = "Band 1 Enabled" } }
+            shift_buttons = { f1 = { param = "Band 1 Used" }, f8 = { param = "Bypass", mode = "momentary" } }
+        "#;
+        let mut s = surface(4, config);
+        s.daw.state.borrow_mut().tracks[0].fx.push(MockFx {
+            name: "VST3: Pro-Q 3 (FabFilter)".into(),
+            params: vec![("Band 1 Used".into(), 0.0), ("Band 1 Enabled".into(), 1.0), ("Bypass".into(), 0.0)],
+            open: false,
+        });
+        press(&mut s, Button::Select(0));
+        press(&mut s, Button::Plugin);
+        s.update_plugin();
+        let params = |s: &Inner<MockDaw>| -> Vec<f64> { state(s).tracks[0].fx[0].params.iter().map(|p| p.1).collect() };
+
+        press(&mut s, Button::F1);
+        assert_eq!(params(&s), [0.0, 0.0, 0.0], "F1 switches band 1 off");
+        s.handle(Input::Button { button: Button::Shift, pressed: true });
+        press(&mut s, Button::F1);
+        assert_eq!(params(&s), [1.0, 0.0, 0.0], "Shift+F1 adds band 1");
+        // A page without a Shift binding for F2 falls back to the global Shift layer.
+        press(&mut s, Button::F2);
+        assert!(s.flip);
+
+        // Momentary: letting go of Shift first still releases the same parameter.
+        s.handle(Input::Button { button: Button::F8, pressed: true });
+        assert_eq!(params(&s)[2], 1.0);
+        s.handle(Input::Button { button: Button::Shift, pressed: false });
+        s.handle(Input::Button { button: Button::F8, pressed: false });
+        assert_eq!(params(&s)[2], 0.0);
     }
 
     #[test]

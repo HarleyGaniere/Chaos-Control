@@ -382,6 +382,9 @@ pub struct RawPluginPage {
     pub encoders: Vec<RawEncoder>,
     #[serde(default, skip_serializing_if = "HashMap::is_empty")]
     pub buttons: HashMap<String, RawBinding>,
+    /// Page buttons while Shift is held.
+    #[serde(default, skip_serializing_if = "HashMap::is_empty")]
+    pub shift_buttons: HashMap<String, RawBinding>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub color: Option<StripColor>,
 }
@@ -400,6 +403,7 @@ pub struct PluginPage {
     pub name: String,
     pub encoders: Vec<EncoderMap>,
     pub buttons: HashMap<Button, Action>,
+    pub shift_buttons: HashMap<Button, Action>,
     pub color: Option<StripColor>,
 }
 
@@ -441,6 +445,9 @@ impl Config {
                 let mut buttons = HashMap::new();
                 let section = format!("plugin \"{}\" buttons", page.name);
                 merge_bindings(&mut buttons, page.buttons, &section, true, &mut warnings);
+                let mut shift_buttons = HashMap::new();
+                let section = format!("plugin \"{}\" shift_buttons", page.name);
+                merge_bindings(&mut shift_buttons, page.shift_buttons, &section, true, &mut warnings);
                 PluginPage {
                     name: page.name,
                     encoders: page
@@ -460,6 +467,7 @@ impl Config {
                         })
                         .collect(),
                     buttons,
+                    shift_buttons,
                     color: page.color,
                 }
             })

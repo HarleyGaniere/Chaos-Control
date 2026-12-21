@@ -6,6 +6,7 @@
 # pick the right one from the list next to it.
 #
 # F1: true peak limiting, F8: bypass.
+# Hold Shift+F8 to hear the plugin bypassed (for A/B).
 
 [[plugin]]
 name = "Pro-L 2"
@@ -21,3 +22,4 @@ encoders = [
   { param = "Style", label = "Style" },
 ]
 buttons = { f1 = { param = "True Peak" }, f8 = { param = "Bypass" } }
+shift_buttons = { f8 = { param = "Bypass", mode = "momentary" } }

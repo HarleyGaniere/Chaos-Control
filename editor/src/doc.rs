@@ -55,6 +55,7 @@ fn canonical_name(name: &str) -> String {
 
 fn canonical_page(mut page: RawPluginPage) -> RawPluginPage {
     page.buttons = canonical(page.buttons).into_iter().collect();
+    page.shift_buttons = canonical(page.shift_buttons).into_iter().collect();
     page
 }
 
@@ -231,6 +232,10 @@ pub(crate) fn write_plugins(doc: &mut DocumentMut, pages: &[RawPluginPage]) {
         if !page.buttons.is_empty() {
             let buttons: BTreeMap<_, _> = page.buttons.iter().collect();
             t.insert("buttons", Item::Value(to_edit(&value(&buttons))));
+        }
+        if !page.shift_buttons.is_empty() {
+            let buttons: BTreeMap<_, _> = page.shift_buttons.iter().collect();
+            t.insert("shift_buttons", Item::Value(to_edit(&value(&buttons))));
         }
         if i == 0
             && let Some(decor) = &first_decor

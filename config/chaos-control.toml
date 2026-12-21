@@ -124,6 +124,10 @@ save = { command = 40022 }      # File: Save project as...
 #   { param = "Bypass" }                          toggles 0 <-> 1
 #   { param = 7, mode = "momentary" }             1 while held
 #   { param = "Mode", mode = "set", value = 0.25 }
+#
+# `shift_buttons` does the same while Shift is held, e.g. on a Pro-Q 3 page:
+#   shift_buttons = { f1 = { param = "Band 1 Used" } }    Shift+F1 adds band 1
+# Without one, Shift+button does its [shift_buttons] function, or else its page function.
 # ---------------------------------------------------------------------------
 [[plugin]]
 name = "ReaComp"

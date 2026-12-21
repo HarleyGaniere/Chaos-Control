@@ -7,7 +7,8 @@
 #
 # Page 1: band 1-6 threshold, output, mix. Page 2: range. Page 3: ratio. Page 4: attack.
 # Page 5: release. Knee is on the last two encoders of pages 3-5.
-# F1-F6 switch bands on and off, F8: bypass.
+# F1-F6 switch bands on and off, Shift+F1-F6 solo them. F8: bypass.
+# Hold Shift+F8 to hear the plugin bypassed (for A/B).
 
 [[plugin]]
 name = "Pro-MB"
@@ -60,3 +61,4 @@ encoders = [
   { param = "Band 6 Knee", label = "6 Knee" },
 ]
 buttons = { f1 = { param = "Band 1 Enabled" }, f2 = { param = "Band 2 Enabled" }, f3 = { param = "Band 3 Enabled" }, f4 = { param = "Band 4 Enabled" }, f5 = { param = "Band 5 Enabled" }, f6 = { param = "Band 6 Enabled" }, f8 = { param = "Bypass" } }
+shift_buttons = { f1 = { param = "Band 1 Solo" }, f2 = { param = "Band 2 Solo" }, f3 = { param = "Band 3 Solo" }, f4 = { param = "Band 4 Solo" }, f5 = { param = "Band 5 Solo" }, f6 = { param = "Band 6 Solo" }, f8 = { param = "Bypass", mode = "momentary" } }

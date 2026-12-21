@@ -6,6 +6,7 @@
 # pick the right one from the list next to it.
 #
 # F1: auto release, F2: auto gain, F8: bypass.
+# Hold Shift+F8 to hear the plugin bypassed (for A/B).
 
 [[plugin]]
 name = "Pro-C 2"
@@ -27,3 +28,4 @@ encoders = [
   { param = "Output Pan", label = "Pan", ring = "boost_cut", default = 0.5 },
 ]
 buttons = { f1 = { param = "Auto Release" }, f2 = { param = "Auto Gain" }, f8 = { param = "Bypass" } }
+shift_buttons = { f8 = { param = "Bypass", mode = "momentary" } }

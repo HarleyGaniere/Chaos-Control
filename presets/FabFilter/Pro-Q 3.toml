@@ -6,7 +6,8 @@
 # pick the right one from the list next to it.
 #
 # Page 1: band 1-8 frequency. Page 2: gain (push for 0 dB). Page 3: Q. Page 4: output.
-# F1-F8 switch bands 1-8 on and off. Channel Left/Right change the page.
+# F1-F8 switch bands 1-8 on and off. Shift+F1-F8 add a band (press again to remove it).
+# Channel Left/Right change the page.
 
 [[plugin]]
 name = "Pro-Q 3"
@@ -45,3 +46,4 @@ encoders = [
   { param = "Gain Scale", label = "Scale" },
 ]
 buttons = { f1 = { param = "Band 1 Enabled" }, f2 = { param = "Band 2 Enabled" }, f3 = { param = "Band 3 Enabled" }, f4 = { param = "Band 4 Enabled" }, f5 = { param = "Band 5 Enabled" }, f6 = { param = "Band 6 Enabled" }, f7 = { param = "Band 7 Enabled" }, f8 = { param = "Band 8 Enabled" } }
+shift_buttons = { f1 = { param = "Band 1 Used" }, f2 = { param = "Band 2 Used" }, f3 = { param = "Band 3 Used" }, f4 = { param = "Band 4 Used" }, f5 = { param = "Band 5 Used" }, f6 = { param = "Band 6 Used" }, f7 = { param = "Band 7 Used" }, f8 = { param = "Band 8 Used" } }

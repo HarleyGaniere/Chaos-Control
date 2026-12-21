@@ -49,7 +49,8 @@ pub fn binding_editor(
     let on_page = ctx.params.is_some();
     let current = kind_of(binding);
     let default_text = match (&default, on_page) {
-        (_, true) => "Normal function".to_string(),
+        (Some(d), true) => format!("Not set: {d}"),
+        (None, true) => "Normal function".to_string(),
         (Some(d), false) => format!("Default: {d}"),
         (None, false) => "Default: nothing".to_string(),
     };

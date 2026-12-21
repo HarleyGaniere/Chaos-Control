@@ -7,6 +7,7 @@
 #
 # Page 1: filter 1-4 frequency and resonance. Page 2: drive, pan, mix, output.
 # F1-F4 switch filters on and off, F8: bypass.
+# Hold Shift+F8 to hear the plugin bypassed (for A/B).
 
 [[plugin]]
 name = "Volcano 3"
@@ -32,3 +33,4 @@ encoders = [
   { param = "Output Level", label = "Output", ring = "boost_cut", default = 0.5 },
 ]
 buttons = { f1 = { param = "Filter 1 Enabled" }, f2 = { param = "Filter 2 Enabled" }, f3 = { param = "Filter 3 Enabled" }, f4 = { param = "Filter 4 Enabled" }, f8 = { param = "Bypass" } }
+shift_buttons = { f8 = { param = "Bypass", mode = "momentary" } }

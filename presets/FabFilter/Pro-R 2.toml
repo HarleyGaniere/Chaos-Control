@@ -6,6 +6,7 @@
 # pick the right one from the list next to it.
 #
 # F8: bypass. Chaos Control uses the most specific page, so this one wins over Pro-R.
+# Hold Shift+F8 to hear the plugin bypassed (for A/B).
 
 [[plugin]]
 name = "Pro-R 2"
@@ -25,3 +26,4 @@ encoders = [
   { param = "Thickness", label = "Thick" },
 ]
 buttons = { f8 = { param = "Bypass" } }
+shift_buttons = { f8 = { param = "Bypass", mode = "momentary" } }

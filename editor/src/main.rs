@@ -96,6 +96,7 @@ struct Editor {
     selected: Option<&'static str>,
     page: usize,
     page_button: Option<&'static str>,
+    page_layer: Layer,
     disk_mtime: Option<SystemTime>,
     changed_on_disk: bool,
     next_disk_check: Instant,
@@ -141,6 +142,7 @@ impl Editor {
             selected: None,
             page: 0,
             page_button: None,
+            page_layer: Layer::Normal,
             disk_mtime: None,
             changed_on_disk: false,
             next_disk_check: Instant::now(),
@@ -403,9 +405,19 @@ fn describe_raw(b: &RawBinding, actions: &Actions) -> String {
         return format!("Open {fx}");
     }
     if let Some(p) = &b.param {
-        return format!("Param {}", widgets::param_text(p));
+        return describe_param(p, b.mode.unwrap_or_default(), b.value.unwrap_or(1.0));
     }
     "?".into()
+}
+
+fn describe_param(param: &chaos_core::config::ParamRef, mode: chaos_core::config::ParamMode, value: f64) -> String {
+    use chaos_core::config::ParamMode;
+    let name = widgets::param_text(param);
+    match mode {
+        ParamMode::Toggle => format!("Toggle {name}"),
+        ParamMode::Momentary => format!("Hold: {name}"),
+        ParamMode::Set => format!("Set {name} to {value}"),
+    }
 }
 
 /// A built-in's description without the explanation in parentheses, to fit a tile.
@@ -419,7 +431,7 @@ fn describe_action(a: &Action, actions: &Actions) -> String {
         Action::Builtin(b) => tile_text(*b),
         Action::Command { command, .. } => actions.describe(command),
         Action::Fx { name, .. } => format!("Open {name}"),
-        Action::Param { param, .. } => format!("Param {}", widgets::param_text(param)),
+        Action::Param { param, mode, value } => describe_param(param, *mode, *value),
     }
 }
 
@@ -667,19 +679,23 @@ impl Editor {
             if let Some(name) = self.page_button {
                 let page = &mut model.plugins[index];
                 let params = param_names_for(&self.cache, &page.name);
+                let shift = self.page_layer == Layer::Shift;
                 egui::Panel::right("page_button_editor").default_size(300.0).show(ui, |ui| {
-                    ui.heading(layout::label(name));
+                    let map = if shift { &mut page.shift_buttons } else { &mut page.buttons };
+                    ui.heading(if shift { format!("Shift + {}", layout::label(name)) } else { layout::label(name).into() });
                     ui.label(RichText::new("while this page is shown").weak());
                     ui.add_space(6.0);
-                    let mut binding = page.buttons.get(name).cloned();
+                    let mut binding = map.get(name).cloned();
                     let ctx = BindingContext { fx_names: &self.fx_names, params: Some(params.as_deref()), actions: &self.actions };
-                    binding_editor(ui, &format!("page_{name}"), &mut binding, None, &ctx);
+                    let id = format!("page_{name}_{shift}");
+                    let fallback = shift.then(|| "use the Shift function from the Buttons tab".to_string());
+                    binding_editor(ui, &id, &mut binding, fallback, &ctx);
                     match binding {
                         Some(b) => {
-                            page.buttons.insert(name.to_string(), b);
+                            map.insert(name.to_string(), b);
                         }
                         None => {
-                            page.buttons.remove(name);
+                            map.remove(name);
                         }
                     }
                     ui.add_space(8.0);
@@ -713,13 +729,15 @@ impl Editor {
                     }
                 });
                 let missing = params.as_deref().map_or(0, |names| {
-                    page.encoders.iter().filter(|e| !widgets::resolves(names, widgets::encoder_param(e))).count()
+                    let encoders = page.encoders.iter().map(widgets::encoder_param);
+                    let buttons = page.buttons.values().chain(page.shift_buttons.values()).filter_map(|b| b.param.as_ref());
+                    encoders.chain(buttons).filter(|p| !widgets::resolves(names, p)).count()
                 });
                 if missing > 0 {
                     ui.colored_label(
                         ui.visuals().warn_fg_color,
                         format!(
-                            "⚠ {missing} encoder parameter(s) weren't found in this plugin. Pick the right ones with ▾."
+                            "⚠ {missing} parameter(s) on this page weren't found in this plugin. Pick the right ones from the lists."
                         ),
                     );
                 }
@@ -787,10 +805,29 @@ impl Editor {
                         .weak()
                         .small(),
                 );
+                ui.horizontal(|ui| {
+                    ui.label("Layer:");
+                    ui.selectable_value(&mut self.page_layer, Layer::Normal, "Normal");
+                    ui.selectable_value(&mut self.page_layer, Layer::Shift, "With Shift held");
+                });
+                if self.page_layer == Layer::Shift {
+                    ui.label(
+                        RichText::new(
+                            "Buttons without a Shift function here do their Shift function from the Buttons tab, \
+                             or else their function on this page.",
+                        )
+                        .weak()
+                        .small(),
+                    );
+                }
                 ui.add_space(4.0);
-                let describe = |name: &str| match page.buttons.get(name) {
+                let (map, unset) = match self.page_layer {
+                    Layer::Normal => (&page.buttons, "normal"),
+                    Layer::Shift => (&page.shift_buttons, "—"),
+                };
+                let describe = |name: &str| match map.get(name) {
                     Some(b) => (describe_raw(b, &self.actions), true),
-                    None => ("normal".to_string(), false),
+                    None => (unset.to_string(), false),
                 };
                 if let Some(name) = button_board(ui, self.page_button, describe) {
                     self.page_button = Some(name);
@@ -986,7 +1023,13 @@ impl Editor {
 }
 
 fn new_page(name: &str) -> RawPluginPage {
-    RawPluginPage { name: name.to_string(), encoders: Vec::new(), buttons: Default::default(), color: None }
+    RawPluginPage {
+        name: name.to_string(),
+        encoders: Vec::new(),
+        buttons: Default::default(),
+        shift_buttons: Default::default(),
+        color: None,
+    }
 }
 
 impl Editor {

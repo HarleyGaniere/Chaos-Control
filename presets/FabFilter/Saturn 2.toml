@@ -7,7 +7,8 @@
 #
 # Page 1: band 1-6 drive, output, mix. Page 2: tone. Page 3: feedback.
 # Page 4: dynamics. Page 5: band level. Band mix is on the last two encoders of pages 3-5.
-# F8: bypass.
+# F1-F6 switch bands on and off, Shift+F1-F6 solo them. F8: bypass.
+# Hold Shift+F8 to hear the plugin bypassed (for A/B).
 
 [[plugin]]
 name = "Saturn 2"
@@ -59,4 +60,5 @@ encoders = [
   { param = "Band 5 Mix", label = "5 Mix" },
   { param = "Band 6 Mix", label = "6 Mix" },
 ]
-buttons = { f8 = { param = "Bypass" } }
+buttons = { f1 = { param = "Band 1 Enabled" }, f2 = { param = "Band 2 Enabled" }, f3 = { param = "Band 3 Enabled" }, f4 = { param = "Band 4 Enabled" }, f5 = { param = "Band 5 Enabled" }, f6 = { param = "Band 6 Enabled" }, f8 = { param = "Bypass" } }
+shift_buttons = { f1 = { param = "Band 1 Solo" }, f2 = { param = "Band 2 Solo" }, f3 = { param = "Band 3 Solo" }, f4 = { param = "Band 4 Solo" }, f5 = { param = "Band 5 Solo" }, f6 = { param = "Band 6 Solo" }, f8 = { param = "Bypass", mode = "momentary" } }

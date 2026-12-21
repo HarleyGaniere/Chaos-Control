@@ -6,6 +6,7 @@
 # pick the right one from the list next to it.
 #
 # F1: ping-pong, F8: bypass.
+# Hold Shift+F8 to hear the plugin bypassed (for A/B).
 
 [[plugin]]
 name = "Timeless 3"
@@ -26,3 +27,4 @@ encoders = [
   { param = "Pan", label = "Pan", ring = "boost_cut", default = 0.5 },
 ]
 buttons = { f1 = { param = "Ping" }, f8 = { param = "Bypass" } }
+shift_buttons = { f8 = { param = "Bypass", mode = "momentary" } }
