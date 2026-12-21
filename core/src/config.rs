@@ -57,6 +57,14 @@ pub struct General {
     pub send_step_db: f64,
     /// Hold Shift for steps this many times smaller.
     pub fine_divisor: f64,
+    /// Round plugin parameters to tidy values as the plugin shows them (e.g. -15.5 dB, not -15.6 dB).
+    pub snap_params: bool,
+    /// Plugin parameter step for values in dB.
+    pub snap_db: f64,
+    /// Plugin parameter step for values in %.
+    pub snap_percent: f64,
+    /// Other plugin values (Hz, ms, ratio, ...) keep this many significant digits.
+    pub snap_digits: u32,
     pub meters: bool,
     pub timecode: TimeFormat,
     /// Edit cursor movement per jog wheel tick, in quarter notes.
@@ -75,6 +83,10 @@ impl Default for General {
             param_step: 0.01,
             send_step_db: 0.5,
             fine_divisor: 8.0,
+            snap_params: true,
+            snap_db: 0.5,
+            snap_percent: 1.0,
+            snap_digits: 3,
             meters: true,
             timecode: TimeFormat::Beats,
             jog_step_qn: 0.25,
@@ -347,6 +359,9 @@ pub enum RawEncoder {
         ring: Option<RingModeName>,
         #[serde(skip_serializing_if = "Option::is_none")]
         step: Option<f64>,
+        /// Round to multiples of this, in the plugin's own units (0 = don't round).
+        #[serde(skip_serializing_if = "Option::is_none")]
+        snap: Option<f64>,
         /// Value set when the encoder is pushed.
         #[serde(skip_serializing_if = "Option::is_none")]
         default: Option<f64>,
@@ -395,6 +410,7 @@ pub struct EncoderMap {
     pub label: Option<String>,
     pub ring: RingMode,
     pub step: Option<f64>,
+    pub snap: Option<f64>,
     pub default: Option<f64>,
 }
 
@@ -454,14 +470,20 @@ impl Config {
                         .encoders
                         .into_iter()
                         .map(|e| match e {
-                            RawEncoder::Simple(param) => {
-                                EncoderMap { param, label: None, ring: RingMode::Wrap, step: None, default: None }
-                            }
-                            RawEncoder::Detailed { param, label, ring, step, default } => EncoderMap {
+                            RawEncoder::Simple(param) => EncoderMap {
+                                param,
+                                label: None,
+                                ring: RingMode::Wrap,
+                                step: None,
+                                snap: None,
+                                default: None,
+                            },
+                            RawEncoder::Detailed { param, label, ring, step, snap, default } => EncoderMap {
                                 param,
                                 label,
                                 ring: ring.map(Into::into).unwrap_or(RingMode::Wrap),
                                 step,
+                                snap,
                                 default,
                             },
                         })

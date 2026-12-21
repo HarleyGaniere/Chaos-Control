@@ -16,6 +16,10 @@ pan_step = 0.02          # per encoder tick (pan goes from -1 to 1)
 param_step = 0.01        # per encoder tick for plugin parameters (0..1)
 send_step_db = 0.5       # per encoder tick in send mode
 fine_divisor = 8.0       # hold Shift for finer encoder steps
+snap_params = true       # plugin encoders land on tidy values as the plugin shows them
+snap_db = 0.5            # ... in steps of 0.5 dB for values in dB
+snap_percent = 1.0       # ... in steps of 1 % for values in %
+snap_digits = 3          # ... other values (Hz, ms, ratio) keep 3 significant digits
 meters = true
 timecode = "beats"       # "beats" or "time"; toggled with SMPTE/Beats
 jog_step_qn = 0.25       # jog wheel: quarter notes per tick
@@ -116,8 +120,10 @@ save = { command = 40022 }      # File: Save project as...
 # Channel Left/Right page through parameters 8 at a time.
 #
 # An encoder entry is a parameter index (0-based), part of a parameter name, or a table:
-#   { param = "Threshold", label = "Thresh", ring = "wrap", step = 0.005, default = 0.5 }
+#   { param = "Threshold", label = "Thresh", ring = "wrap", step = 0.005, snap = 0.5, default = 0.5 }
 # ring is one of: dot, boost_cut, wrap, spread. `default` is set when you push the encoder.
+# `snap` rounds to multiples of this in the plugin's own units (0 = no rounding); without it the
+# snap_* settings in [general] apply.
 #
 # Page buttons override the normal buttons while the page is shown, and can also bind
 # parameters:

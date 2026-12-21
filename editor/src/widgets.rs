@@ -376,11 +376,11 @@ pub fn pick_menu(ui: &mut egui::Ui, items: &[String], target: &mut String) {
     });
 }
 
-/// The cells of one encoder row: parameter, label, ring, step, push value.
+/// The cells of one encoder row: parameter, label, ring, step, rounding, push value.
 pub fn encoder_row(ui: &mut egui::Ui, index: usize, enc: &mut RawEncoder, names: Option<&[String]>) {
-    let (mut param, mut label, mut ring, mut step, mut default) = match enc.clone() {
-        RawEncoder::Simple(p) => (p, None, None, None, None),
-        RawEncoder::Detailed { param, label, ring, step, default } => (param, label, ring, step, default),
+    let (mut param, mut label, mut ring, mut step, mut snap, mut default) = match enc.clone() {
+        RawEncoder::Simple(p) => (p, None, None, None, None, None),
+        RawEncoder::Detailed { param, label, ring, step, snap, default } => (param, label, ring, step, snap, default),
     };
     ui.horizontal(|ui| param_field(ui, ("enc", index), &mut param, names));
 
@@ -406,12 +406,13 @@ pub fn encoder_row(ui: &mut egui::Ui, index: usize, enc: &mut RawEncoder, names:
     }
 
     optional_number(ui, ("step", index), &mut step, 0.01, 0.0005, 0.0001..=0.5, "default");
+    optional_number(ui, ("snap", index), &mut snap, 0.5, 0.05, 0.0..=1000.0, "auto");
     optional_number(ui, ("default", index), &mut default, 0.5, 0.005, 0.0..=1.0, "—");
 
-    *enc = if label.is_none() && ring.is_none() && step.is_none() && default.is_none() {
+    *enc = if label.is_none() && ring.is_none() && step.is_none() && snap.is_none() && default.is_none() {
         RawEncoder::Simple(param)
     } else {
-        RawEncoder::Detailed { param, label, ring, step, default }
+        RawEncoder::Detailed { param, label, ring, step, snap, default }
     };
 }
 

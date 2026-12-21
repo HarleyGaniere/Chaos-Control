@@ -72,7 +72,7 @@ The editor is a window for changing the settings without editing text. Open it w
 - **Buttons:** the X-Touch's buttons in their printed groups. Click one and choose what it does: its default, nothing, a built-in function, a REAPER action, or opening a plugin. Switch to "With Shift held" for the Shift layer. REAPER actions show their names ("REAPER: Toggle metronome"), and **Search REAPER actions…** finds any action by typing part of its name.
 - **Plugin pages:** build a page of encoders and buttons for a plugin. You pick parameters from the plugin's real parameter names, with a search box. Chaos Control saves the names of each plugin you open on the X-Touch to `chaos-control-plugins.toml`, so open a plugin once with the Plug-in button and it appears in the lists. Parameters a page uses that the plugin doesn't have are marked with ⚠.
 - **Colors:** strip colors for uncolored tracks, plugin mode and send mode; color rules by track name; and fine-tuning of the color matching.
-- **General:** MIDI port names, encoder step sizes, jog wheel steps, meters and the time display.
+- **General:** MIDI port names, encoder step sizes, rounding of plugin values, jog wheel steps, meters and the time display.
 - **Settings:** light, dark, or follow the system; automatic saving; and the presets folder.
 
 Changes are saved as you make them, and the X-Touch picks them up within a second. You can turn that off in Settings and save with Ctrl+S instead. The editor changes only the values you edited, so comments in the file are kept. You can still edit the file by hand; a commented copy is in [`config/chaos-control.toml`](config/chaos-control.toml).
@@ -159,6 +159,24 @@ encoders = [
 buttons = { f8 = { param = "Bypass" }, f7 = { param = 12, mode = "momentary" } }
 shift_buttons = { f8 = { param = "Bypass", mode = "momentary" } }   # hold Shift+F8 to A/B
 ```
+
+### Tidy values
+
+Turning an encoder lands on tidy values as the plugin shows them: -15.0, -15.5, -16.0 dB rather than -15.6 dB. By default:
+
+- **dB:** steps of 0.5 dB
+- **%:** steps of 1 %
+- **Anything else (Hz, ms, ratio…):** 3 significant digits, so 1234 Hz becomes 1230 Hz
+
+Hold Shift for finer steps: 0.1 dB, 0.2 %, or one more digit. Turning faster still moves further. Knobs that end in text, such as "-INF dB" or "Off", go there when you turn past the last number. Parameters that show only words, such as "Bell", step as before.
+
+Change the steps in the editor's General tab, or turn rounding off. For one encoder, set **Round to** in its row (`snap` in the file): a step in the plugin's own units, or 0 for no rounding:
+
+```toml
+encoders = [{ param = "Band 1 Gain", snap = 0.1 }, { param = "Ratio", snap = 0 }]
+```
+
+Volume, send and pan encoders land on whole steps too (0.5 dB, 1 %).
 
 `shift_buttons` are the page's functions while Shift is held. A button without one does its global Shift function, or else its page function. In the editor, switch the page buttons to "With Shift held" to set them.
 

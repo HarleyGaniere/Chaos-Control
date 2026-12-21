@@ -11,6 +11,8 @@ pub const MASTER: usize = 1000;
 pub struct MockFx {
     pub name: String,
     pub params: Vec<(String, f64)>,
+    /// Shown range and unit per parameter, for `param_text_at` (missing: the plugin can't tell).
+    pub display: Vec<Option<(f64, f64, String)>>,
     pub open: bool,
 }
 
@@ -220,6 +222,12 @@ impl Daw for MockDaw {
     }
     fn set_param(&self, t: usize, fx: u32, param: u32, value: f64) {
         self.with_track(t, |t| t.fx[fx as usize].params[param as usize].1 = value.clamp(0.0, 1.0))
+    }
+    fn param_text_at(&self, t: usize, fx: u32, param: u32, value: f64) -> Option<String> {
+        self.with_track(t, |t| {
+            let (min, max, unit) = t.fx[fx as usize].display.get(param as usize)?.clone()?;
+            Some(format!("{:.2} {unit}", min + (max - min) * value))
+        })
     }
     fn focused_fx(&self) -> Option<(usize, u32)> {
         None

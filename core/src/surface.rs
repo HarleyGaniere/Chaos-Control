@@ -20,6 +20,7 @@ use crate::daw::{AutoMode, Daw, TouchKind, amp_to_db, db_to_amp};
 use crate::mcu::{self, Button, Input, Led, RingMode, STRIP_CHARS, STRIPS, StripColor};
 use crate::midi_io::Ports;
 use crate::plugin_cache::PluginCache;
+use crate::snap::{self, SnapSteps, step_on_grid};
 
 /// File name of the config file, in the folder the connector chooses.
 pub const CONFIG_FILE: &str = "chaos-control.toml";
@@ -56,6 +57,7 @@ struct ResolvedParam {
     label: String,
     ring: RingMode,
     step: Option<f64>,
+    snap: Option<f64>,
     default: Option<f64>,
 }
 
@@ -516,6 +518,7 @@ impl<D: Daw> Inner<D> {
                             label: enc.label.clone().unwrap_or_else(|| self.daw.param_name(track, fx, index)),
                             ring: enc.ring,
                             step: enc.step,
+                            snap: enc.snap,
                             default: enc.default,
                         }),
                         None => missing.push(format!("{:?}", enc.param)),
@@ -529,6 +532,7 @@ impl<D: Daw> Inner<D> {
                         label: self.daw.param_name(track, fx, index),
                         ring: RingMode::Wrap,
                         step: None,
+                        snap: None,
                         default: None,
                     });
                 }
@@ -654,7 +658,7 @@ impl<D: Daw> Inner<D> {
             if db < -60.0 && ticks < 0.0 {
                 return 0.0;
             }
-            let new = db.max(-60.0) + ticks * self.config.general.send_step_db / fine;
+            let new = step_on_grid(db.max(-60.0), ticks, self.config.general.send_step_db / fine);
             if new < -60.0 { 0.0 } else { db_to_amp(new.min(12.0)) }
         };
         match target {
@@ -662,16 +666,27 @@ impl<D: Daw> Inner<D> {
             Target::Volume(t) => self.daw.set_volume(*t, step_db(self.daw.vol_pan(*t).0)),
             Target::Send(t, n) => self.daw.set_send_volume(*t, *n, step_db(self.daw.send_volume(*t, *n))),
             Target::Pan(t) => {
-                let pan = self.daw.vol_pan(*t).1 + ticks * self.config.general.pan_step / fine;
+                let pan = step_on_grid(self.daw.vol_pan(*t).1, ticks, self.config.general.pan_step / fine);
                 self.daw.set_pan(*t, pan);
             }
             Target::Width(t) => {
-                let width = self.daw.width(*t) + ticks * self.config.general.pan_step / fine;
+                let width = step_on_grid(self.daw.width(*t), ticks, self.config.general.pan_step / fine);
                 self.daw.set_width(*t, width);
             }
             Target::Param(t, fx, p) => {
                 let step = p.step.unwrap_or(self.config.general.param_step);
-                let v = self.daw.param_value(*t, *fx, p.index) + ticks * step / fine;
+                let current = self.daw.param_value(*t, *fx, p.index);
+                let proposed = (current + ticks * step / fine).clamp(0.0, 1.0);
+                let g = &self.config.general;
+                let v = if g.snap_params && p.snap != Some(0.0) {
+                    let steps =
+                        SnapSteps { db: g.snap_db, percent: g.snap_percent, digits: g.snap_digits, fixed: p.snap };
+                    let steps = if self.shift { steps.fine() } else { steps };
+                    let format = |v| self.daw.param_text_at(*t, *fx, p.index, v);
+                    snap::snap(format, current, proposed, steps).unwrap_or(proposed)
+                } else {
+                    proposed
+                };
                 self.daw.set_param(*t, *fx, p.index, v);
             }
         }
@@ -1473,6 +1488,7 @@ mod tests {
             name: "VST: ReaComp (Cockos)".into(),
             params: vec![("Thresh".into(), 0.5), ("Ratio".into(), 0.5), ("Bypass".into(), 0.0)],
             open: false,
+            ..Default::default()
         });
         press(&mut s, Button::Select(2));
         press(&mut s, Button::Plugin);
@@ -1514,6 +1530,7 @@ mod tests {
             name: "VST3: Pro-Q 3 (FabFilter)".into(),
             params: vec![("Band 1 Used".into(), 0.0), ("Band 1 Enabled".into(), 1.0), ("Bypass".into(), 0.0)],
             open: false,
+            ..Default::default()
         });
         press(&mut s, Button::Select(0));
         press(&mut s, Button::Plugin);
@@ -1535,6 +1552,42 @@ mod tests {
         s.handle(Input::Button { button: Button::Shift, pressed: false });
         s.handle(Input::Button { button: Button::F8, pressed: false });
         assert_eq!(params(&s)[2], 0.0);
+    }
+
+    #[test]
+    fn plugin_encoders_round_to_what_the_plugin_shows() {
+        let config = r#"
+            [[plugin]]
+            name = "Pro-C 2"
+            encoders = ["Threshold", { param = "Ratio", snap = 0 }]
+        "#;
+        let mut s = surface(4, config);
+        s.daw.state.borrow_mut().tracks[0].fx.push(MockFx {
+            name: "VST3: Pro-C 2 (FabFilter)".into(),
+            params: vec![("Threshold".into(), 0.75), ("Ratio".into(), 0.5)],
+            display: vec![Some((-60.0, 0.0, "dB".into())), Some((1.0, 21.0, ":1".into()))],
+            ..Default::default()
+        });
+        press(&mut s, Button::Select(0));
+        press(&mut s, Button::Plugin);
+        s.update_plugin();
+        let shown = |s: &Inner<MockDaw>, i: u32| {
+            let v = state(s).tracks[0].fx[0].params[i as usize].1;
+            s.daw.param_text_at(0, 0, i, v)
+        };
+
+        s.handle(Input::Encoder { strip: 0, delta: -1 });
+        assert_eq!(shown(&s, 0).unwrap(), "-15.50 dB");
+        s.handle(Input::Encoder { strip: 0, delta: -1 });
+        assert_eq!(shown(&s, 0).unwrap(), "-16.00 dB");
+        s.handle(Input::Button { button: Button::Shift, pressed: true });
+        s.handle(Input::Encoder { strip: 0, delta: 1 });
+        assert_eq!(shown(&s, 0).unwrap(), "-15.90 dB", "Shift: 0.1 dB");
+        s.handle(Input::Button { button: Button::Shift, pressed: false });
+
+        // snap = 0: the plain 0..1 step.
+        s.handle(Input::Encoder { strip: 1, delta: 1 });
+        assert_eq!(shown(&s, 1).unwrap(), "11.20 :1");
     }
 
     #[test]

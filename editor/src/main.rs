@@ -807,8 +807,24 @@ impl Editor {
                 );
                 let mut action = None;
                 egui::Grid::new("encoders").striped(true).num_columns(8).show(ui, |ui| {
-                    for h in ["#", "Parameter", "Label", "Ring", "Step", "Push sets", "", ""] {
-                        ui.label(RichText::new(h).small().strong());
+                    for (h, tip) in [
+                        ("#", ""),
+                        ("Parameter", ""),
+                        ("Label", ""),
+                        ("Ring", ""),
+                        ("Step", "How far one tick moves the knob (0..1 of its range)."),
+                        (
+                            "Round to",
+                            "Round the value the plugin shows to multiples of this, in the plugin's own units \
+                             (0.5 for half dB). Auto uses the General tab settings. 0 turns rounding off.",
+                        ),
+                        ("Push sets", ""),
+                        ("", ""),
+                    ] {
+                        let label = ui.label(RichText::new(h).small().strong());
+                        if !tip.is_empty() {
+                            label.on_hover_text(tip);
+                        }
                     }
                     ui.end_row();
                     let count = page.encoders.len();
@@ -1027,6 +1043,35 @@ impl Editor {
                 ui.end_row();
                 ui.label("Shift makes encoder steps");
                 ui.add(egui::DragValue::new(&mut g.fine_divisor).range(1.0..=64.0).speed(0.25).prefix("÷ "));
+                ui.end_row();
+                ui.label("Round plugin values");
+                ui.checkbox(&mut g.snap_params, "")
+                    .on_hover_text("Turning a knob lands on tidy values, e.g. -15.5 dB rather than -15.6 dB.");
+                ui.end_row();
+                ui.add_enabled_ui(g.snap_params, |ui| ui.label("    dB values in steps of"));
+                ui.add_enabled(
+                    g.snap_params,
+                    egui::DragValue::new(&mut g.snap_db).range(0.01..=12.0).speed(0.05).max_decimals(2).suffix(" dB"),
+                );
+                ui.end_row();
+                ui.add_enabled_ui(g.snap_params, |ui| ui.label("    % values in steps of"));
+                ui.add_enabled(
+                    g.snap_params,
+                    egui::DragValue::new(&mut g.snap_percent).range(0.01..=25.0).speed(0.05).max_decimals(2).suffix(" %"),
+                );
+                ui.end_row();
+                ui.add_enabled_ui(g.snap_params, |ui| ui.label("    Other values (Hz, ms, ratio) keep"))
+                    .response
+                    .on_hover_text("1234 Hz becomes 1230 Hz with 3 digits.");
+                ui.add_enabled(
+                    g.snap_params,
+                    egui::DragValue::new(&mut g.snap_digits).range(1..=6).suffix(" significant digits"),
+                );
+                ui.end_row();
+                ui.label("");
+                ui.label(
+                    RichText::new("Hold Shift for finer steps: a fifth of the size, one more digit.").weak().small(),
+                );
                 ui.end_row();
                 ui.label("Jog wheel step");
                 ui.add(egui::DragValue::new(&mut g.jog_step_qn).range(0.001..=16.0).speed(0.01).suffix(" quarter notes"));

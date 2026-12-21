@@ -273,6 +273,21 @@ impl Daw for ReaperDaw {
         read_buf(&buf)
     }
 
+    fn param_text_at(&self, t: Track, fx: u32, param: u32, value: f64) -> Option<String> {
+        let mut buf = [0 as c_char; NAME_BUF];
+        let ok = unsafe {
+            self.r.TrackFX_FormatParamValueNormalized(
+                t.0,
+                fx as c_int,
+                param as c_int,
+                value,
+                buf.as_mut_ptr(),
+                buf.len() as c_int,
+            )
+        };
+        ok.then(|| read_buf(&buf)).filter(|s| !s.is_empty())
+    }
+
     fn set_param(&self, t: Track, fx: u32, param: u32, value: f64) {
         unsafe { self.r.TrackFX_SetParamNormalized(t.0, fx as c_int, param as c_int, value.clamp(0.0, 1.0)) };
     }

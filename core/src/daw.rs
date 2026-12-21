@@ -98,6 +98,10 @@ pub trait Daw {
     /// Value as the plugin displays it, e.g. "-12.0 dB".
     fn param_text(&self, t: Self::Track, fx: u32, param: u32) -> String;
     fn set_param(&self, t: Self::Track, fx: u32, param: u32, value: f64);
+    /// The text the plugin would show for the 0..1 value `value`, if it can tell.
+    fn param_text_at(&self, _t: Self::Track, _fx: u32, _param: u32, _value: f64) -> Option<String> {
+        None
+    }
     /// The plugin whose window has focus, if any.
     fn focused_fx(&self) -> Option<(Self::Track, u32)>;
 
