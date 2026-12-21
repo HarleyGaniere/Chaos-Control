@@ -1,0 +1,23 @@
+# Chaos Control preset: FabFilter Pro-L 2
+#
+# Load it in the editor (Plugin pages > Presets) or paste the [[plugin]] page into
+# chaos-control.toml. Parameters are matched by name: the exact name first, otherwise the
+# first parameter whose name contains it. If the editor marks a parameter as not found,
+# pick the right one from the list next to it.
+#
+# F1: true peak limiting, F8: bypass.
+
+[[plugin]]
+name = "Pro-L 2"
+color = "red"
+encoders = [
+  { param = "Gain", label = "Gain" },
+  { param = "Output Level", label = "Output" },
+  { param = "Lookahead", label = "Lookahd" },
+  { param = "Attack", label = "Attack" },
+  { param = "Release", label = "Releas" },
+  { param = "Channel Link Transients", label = "LinkTr" },
+  { param = "Channel Link Release", label = "LinkRel" },
+  { param = "Style", label = "Style" },
+]
+buttons = { f1 = { param = "True Peak" }, f8 = { param = "Bypass" } }

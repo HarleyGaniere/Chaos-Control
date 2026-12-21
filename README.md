@@ -5,10 +5,10 @@ Chaos Control is a native REAPER extension, written in Rust, that drives a Behri
 What it does:
 
 - **Full-resolution faders.** Faders use all 14 bits in both directions and follow REAPER's own fader curve, so a position on the X-Touch matches the same position on screen. Volume changes go to the motors as soon as REAPER reports them. While your hand is on a fader, REAPER stops pushing it, so the motor doesn't fight you. Fader touch also works with REAPER's Touch and Latch automation.
-- **Scribble strip colours.** Each strip takes the nearest of the X-Touch's 8 colours to its track colour. You can tune the matching, set colours per track name, and pick colours for plugin and send modes.
+- **Scribble strip colors.** Each strip takes the nearest of the X-Touch's 8 colors to its track color. You can tune the matching, set colors per track name, and pick colors for plugin and send modes.
 - **Correct button map.** The defaults follow the labels printed on the X-Touch (see the table below). You can rebind any button.
 - **Your own bindings.** A button can run any REAPER action (including SWS and ReaScript actions), open or close a named plugin, or switch a plugin parameter. Each plugin can have its own page of encoders and buttons.
-- **Editor window.** Set up buttons, plugin pages and colours in a window, opened from REAPER. Settings are saved to a text file that the surface reloads straight away. Typos in hand edits are reported in the REAPER console and don't stop the surface.
+- **Editor window.** Set up buttons, plugin pages and colors in a window, opened from REAPER. Settings are saved to a text file that the surface reloads straight away. Typos in hand edits are reported in the REAPER console and don't stop the surface.
 - **Added like any other surface** in Preferences > Control/OSC/Web, with its own MIDI port settings.
 - **Reconnects automatically** when the X-Touch is unplugged or switched off.
 
@@ -16,7 +16,7 @@ What it does:
 
 1. Hold **Select** on channel 1 while you switch the X-Touch on.
 2. Set the mode to **MC** and the interface to **USB**, then confirm.
-3. Scribble strip colours need a recent X-Touch firmware. If the strips stay white, update the firmware from Behringer's website.
+3. Scribble strip colors need a recent X-Touch firmware. If the strips stay white, update the firmware from Behringer's website.
 
 ## 2. Build
 
@@ -69,12 +69,31 @@ REAPER updates control surfaces at the rate set in **Preferences > Control/OSC/W
 
 The editor is a window for changing the settings without editing text. Open it with the **Open editor** button in the surface's settings (Preferences > Control/OSC/Web, double-click the Chaos Control entry), or run the action **Chaos Control: Open editor** from the Action List. You can give that action a keyboard shortcut or put it on an X-Touch button.
 
-- **Buttons:** the X-Touch's buttons in their printed groups. Click one and choose what it does: its default, nothing, a built-in function, a REAPER action, or opening a plugin. Switch to "With Shift held" for the Shift layer.
-- **Plugin pages:** build a page of encoders and buttons for a plugin. You pick parameters from the plugin's real parameter names. Chaos Control saves the names of each plugin you open on the X-Touch to `chaos-control-plugins.toml`, so open a plugin once with the Plug-in button and it appears in the lists.
-- **Colours:** strip colours for uncoloured tracks, plugin mode and send mode; colour rules by track name; and fine-tuning of the colour matching.
+- **Buttons:** the X-Touch's buttons in their printed groups. Click one and choose what it does: its default, nothing, a built-in function, a REAPER action, or opening a plugin. Switch to "With Shift held" for the Shift layer. REAPER actions show their names ("REAPER: Toggle metronome"), and **Search REAPER actions…** finds any action by typing part of its name.
+- **Plugin pages:** build a page of encoders and buttons for a plugin. You pick parameters from the plugin's real parameter names, with a search box. Chaos Control saves the names of each plugin you open on the X-Touch to `chaos-control-plugins.toml`, so open a plugin once with the Plug-in button and it appears in the lists. Parameters a page uses that the plugin doesn't have are marked with ⚠.
+- **Colors:** strip colors for uncolored tracks, plugin mode and send mode; color rules by track name; and fine-tuning of the color matching.
 - **General:** MIDI port names, encoder step sizes, jog wheel steps, meters and the time display.
+- **Settings:** light, dark, or follow the system; automatic saving; and the presets folder.
 
-**Save** (Ctrl+S) writes `chaos-control.toml` and the X-Touch picks it up within a second. The editor changes only the values you edited, so comments in the file are kept. You can still edit the file by hand; a commented copy is in [`config/chaos-control.toml`](config/chaos-control.toml).
+Changes are saved as you make them, and the X-Touch picks them up within a second. You can turn that off in Settings and save with Ctrl+S instead. The editor changes only the values you edited, so comments in the file are kept. You can still edit the file by hand; a commented copy is in [`config/chaos-control.toml`](config/chaos-control.toml).
+
+The editor uses the Breeze look: your KDE color scheme and font when KDE is running, Breeze colors and the desktop font elsewhere. "Follow the system" tracks the light/dark setting of KDE, GNOME and other desktops through the XDG desktop portal.
+
+REAPER action names come from REAPER itself: opening the editor from REAPER saves the action list to `chaos-control-actions.tsv`. If you start the editor some other way, it knows only the actions the defaults use.
+
+### Presets
+
+A preset is one plugin page in its own `.toml` file. Presets live in `chaos-control-presets` in the REAPER resource folder, or another folder you choose in Settings. Subfolders group them.
+
+In the Plugin pages tab:
+
+- **Create presets folder** creates it and copies in the bundled presets.
+- **Load preset…** adds a preset's page, replacing a page with the same name. "Load all FabFilter presets" loads a whole subfolder.
+- **Save page as preset** writes the selected page to the folder.
+
+Bundled presets (in [`presets/`](presets/)): FabFilter Pro-Q 3, Pro-C 2, Pro-L 2, Pro-MB, Pro-DS, Pro-G, Pro-R, Pro-R 2, Saturn 2, Timeless 3, Volcano 3, Simplon, Micro, One and Twin 3. Their parameter names follow FabFilter's naming but haven't all been checked against every plugin version. Load one, open the plugin once on the X-Touch, and fix anything marked ⚠ by picking the right parameter.
+
+When several pages match a plugin, the one with the longest name wins, so a "Pro-R 2" page is used for Pro-R 2 even when a "Pro-R" page exists.
 
 ## Default controls
 
@@ -82,7 +101,7 @@ The editor is a window for changing the settings without editing text. Open it w
 |---|---|
 | Faders 1-8 / Main | Track volume / master volume |
 | Encoders | Depends on mode: pan, width, send level or plugin parameter. Hold Shift for fine steps. |
-| Encoder push | Reset to the default (centre pan, 100% width, 0 dB send, or the plugin page's `default`) |
+| Encoder push | Reset to the default (center pan, 100% width, 0 dB send, or the plugin page's `default`) |
 | Rec / Solo / Mute | Toggle for that track |
 | Select | Select only that track. Shift+Select or Control+Select adds it to or removes it from the selection. |
 | Track | Encoders control stereo width |
@@ -115,7 +134,7 @@ The editor is a window for changing the settings without editing text. Open it w
 
 Press **Plug-in**. The encoders then control the plugin on the selected track. If you click on a plugin window, the surface switches to that plugin. The top row shows parameter names, the bottom row shows their values, and the 2-digit display shows the plugin's slot number.
 
-Without a page in the config, all parameters are shown in order, 8 per page. Build a page in the editor's **Plugin pages** tab, or add a `[[plugin]]` page to the file, to choose which parameters appear, in what order, with short labels, ring styles, step sizes, reset values, a strip colour, and buttons for that plugin only:
+Without a page in the config, all parameters are shown in order, 8 per page. Build a page in the editor's **Plugin pages** tab, or add a `[[plugin]]` page to the file, to choose which parameters appear, in what order, with short labels, ring styles, step sizes, reset values, a strip color, and buttons for that plugin only:
 
 ```toml
 [[plugin]]
@@ -145,9 +164,9 @@ Chaos Control is split into a DAW-independent core and one connector per DAW, so
 |---|---|
 | `core/src/daw.rs` | The `Daw` interface: everything the surface needs from a DAW |
 | `core/src/surface.rs` | Surface logic: modes, banking, input handling, feedback |
-| `core/src/mcu.rs` | X-Touch / Mackie protocol: button notes, faders, rings, meters, displays, colours |
+| `core/src/mcu.rs` | X-Touch / Mackie protocol: button notes, faders, rings, meters, displays, colors |
 | `core/src/config.rs` | Config file format and default bindings |
-| `core/src/color.rs` | Track colour to strip colour matching |
+| `core/src/color.rs` | Track color to strip color matching |
 | `core/src/midi_io.rs` | MIDI ports, with input passed to the DAW's main thread |
 | `core/src/mock.rs` | An in-memory DAW the tests drive the surface against |
 | `reaper/src/reaper_daw.rs` | REAPER connector: the `Daw` interface on top of REAPER's API |
@@ -157,6 +176,8 @@ Chaos Control is split into a DAW-independent core and one connector per DAW, so
 | `reaper/src/dialog.rs` | The settings dialog (MIDI ports, Open editor) |
 | `reaper/src/editor.rs` | The "Open editor" action |
 | `editor/src/` | The editor app |
+| `presets/` | Bundled plugin page presets |
+| `core/src/action_list.rs` | REAPER action names saved for the editor |
 
 To add a DAW, implement `chaos_core::Daw` for it and call `Surface::run` regularly.
 

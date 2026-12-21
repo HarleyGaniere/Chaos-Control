@@ -1,0 +1,62 @@
+# Chaos Control preset: FabFilter Saturn 2
+#
+# Load it in the editor (Plugin pages > Presets) or paste the [[plugin]] page into
+# chaos-control.toml. Parameters are matched by name: the exact name first, otherwise the
+# first parameter whose name contains it. If the editor marks a parameter as not found,
+# pick the right one from the list next to it.
+#
+# Page 1: band 1-6 drive, output, mix. Page 2: tone. Page 3: feedback.
+# Page 4: dynamics. Page 5: band level. Band mix is on the last two encoders of pages 3-5.
+# F8: bypass.
+
+[[plugin]]
+name = "Saturn 2"
+color = "red"
+encoders = [
+  # page 1
+  { param = "Band 1 Drive", label = "1 Drive" },
+  { param = "Band 2 Drive", label = "2 Drive" },
+  { param = "Band 3 Drive", label = "3 Drive" },
+  { param = "Band 4 Drive", label = "4 Drive" },
+  { param = "Band 5 Drive", label = "5 Drive" },
+  { param = "Band 6 Drive", label = "6 Drive" },
+  { param = "Output Level", label = "Output", ring = "boost_cut", default = 0.5 },
+  { param = "Mix", label = "Mix" },
+  # page 2
+  { param = "Band 1 Tone", label = "1 Tone" },
+  { param = "Band 2 Tone", label = "2 Tone" },
+  { param = "Band 3 Tone", label = "3 Tone" },
+  { param = "Band 4 Tone", label = "4 Tone" },
+  { param = "Band 5 Tone", label = "5 Tone" },
+  { param = "Band 6 Tone", label = "6 Tone" },
+  { param = "Output Pan", label = "Pan", ring = "boost_cut", default = 0.5 },
+  { param = "High Quality", label = "HQ" },
+  # page 3
+  { param = "Band 1 Feedback", label = "1 Fdbk" },
+  { param = "Band 2 Feedback", label = "2 Fdbk" },
+  { param = "Band 3 Feedback", label = "3 Fdbk" },
+  { param = "Band 4 Feedback", label = "4 Fdbk" },
+  { param = "Band 5 Feedback", label = "5 Fdbk" },
+  { param = "Band 6 Feedback", label = "6 Fdbk" },
+  { param = "Band 1 Mix", label = "1 Mix" },
+  { param = "Band 2 Mix", label = "2 Mix" },
+  # page 4
+  { param = "Band 1 Dynamics", label = "1 Dyn" },
+  { param = "Band 2 Dynamics", label = "2 Dyn" },
+  { param = "Band 3 Dynamics", label = "3 Dyn" },
+  { param = "Band 4 Dynamics", label = "4 Dyn" },
+  { param = "Band 5 Dynamics", label = "5 Dyn" },
+  { param = "Band 6 Dynamics", label = "6 Dyn" },
+  { param = "Band 3 Mix", label = "3 Mix" },
+  { param = "Band 4 Mix", label = "4 Mix" },
+  # page 5
+  { param = "Band 1 Level", label = "1 Lvl" },
+  { param = "Band 2 Level", label = "2 Lvl" },
+  { param = "Band 3 Level", label = "3 Lvl" },
+  { param = "Band 4 Level", label = "4 Lvl" },
+  { param = "Band 5 Level", label = "5 Lvl" },
+  { param = "Band 6 Level", label = "6 Lvl" },
+  { param = "Band 5 Mix", label = "5 Mix" },
+  { param = "Band 6 Mix", label = "6 Mix" },
+]
+buttons = { f8 = { param = "Bypass" } }

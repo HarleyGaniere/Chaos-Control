@@ -1,6 +1,7 @@
 //! Chaos Control core: everything about driving a Behringer X-Touch that doesn't depend on
 //! a particular DAW. DAW connectors implement [`daw::Daw`] and drive a [`surface::Surface`].
 
+pub mod action_list;
 pub mod color;
 pub mod config;
 pub mod daw;

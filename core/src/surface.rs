@@ -1,5 +1,5 @@
 //! The control surface: turns X-Touch input into DAW changes and keeps every fader,
-//! LED, ring, display and colour on the X-Touch in sync with the DAW.
+//! LED, ring, display and color on the X-Touch in sync with the DAW.
 //!
 //! It only talks to the DAW through the [`Daw`] trait, so the same logic drives REAPER,
 //! Ardour or anything else a connector is written for.
@@ -501,7 +501,7 @@ impl<D: Daw> Inner<D> {
     }
 
     fn resolve_plugin(&mut self, track: D::Track, fx: u32, fx_name: String) -> Resolved<D::Track> {
-        let page = self.config.plugins.iter().position(|p| fx_name.to_lowercase().contains(&p.name.to_lowercase()));
+        let page = self.config.plugin_page_index(&fx_name);
         let mut params = Vec::new();
         let mut missing = Vec::new();
         match page.map(|i| &self.config.plugins[i]) {
@@ -1384,7 +1384,7 @@ mod tests {
         s.handle(Input::Button { button: Button::Shift, pressed: true });
         s.handle(Input::Encoder { strip: 1, delta: -5 });
         assert!((state(&s).tracks[1].pan - 0.075).abs() < 1e-9);
-        // Pushing the encoder centres the pan.
+        // Pushing the encoder centers the pan.
         s.handle(Input::Button { button: Button::VPotPush(1), pressed: true });
         assert_eq!(state(&s).tracks[1].pan, 0.0);
     }

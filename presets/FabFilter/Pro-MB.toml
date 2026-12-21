@@ -1,0 +1,62 @@
+# Chaos Control preset: FabFilter Pro-MB
+#
+# Load it in the editor (Plugin pages > Presets) or paste the [[plugin]] page into
+# chaos-control.toml. Parameters are matched by name: the exact name first, otherwise the
+# first parameter whose name contains it. If the editor marks a parameter as not found,
+# pick the right one from the list next to it.
+#
+# Page 1: band 1-6 threshold, output, mix. Page 2: range. Page 3: ratio. Page 4: attack.
+# Page 5: release. Knee is on the last two encoders of pages 3-5.
+# F1-F6 switch bands on and off, F8: bypass.
+
+[[plugin]]
+name = "Pro-MB"
+color = "yellow"
+encoders = [
+  # page 1
+  { param = "Band 1 Threshold", label = "1 Thrsh" },
+  { param = "Band 2 Threshold", label = "2 Thrsh" },
+  { param = "Band 3 Threshold", label = "3 Thrsh" },
+  { param = "Band 4 Threshold", label = "4 Thrsh" },
+  { param = "Band 5 Threshold", label = "5 Thrsh" },
+  { param = "Band 6 Threshold", label = "6 Thrsh" },
+  { param = "Output Level", label = "Output", ring = "boost_cut", default = 0.5 },
+  { param = "Mix", label = "Mix" },
+  # page 2
+  { param = "Band 1 Range", label = "1 Range" },
+  { param = "Band 2 Range", label = "2 Range" },
+  { param = "Band 3 Range", label = "3 Range" },
+  { param = "Band 4 Range", label = "4 Range" },
+  { param = "Band 5 Range", label = "5 Range" },
+  { param = "Band 6 Range", label = "6 Range" },
+  { param = "Output Pan", label = "Pan", ring = "boost_cut", default = 0.5 },
+  { param = "Lookahead", label = "Lookahd" },
+  # page 3
+  { param = "Band 1 Ratio", label = "1 Ratio" },
+  { param = "Band 2 Ratio", label = "2 Ratio" },
+  { param = "Band 3 Ratio", label = "3 Ratio" },
+  { param = "Band 4 Ratio", label = "4 Ratio" },
+  { param = "Band 5 Ratio", label = "5 Ratio" },
+  { param = "Band 6 Ratio", label = "6 Ratio" },
+  { param = "Band 1 Knee", label = "1 Knee" },
+  { param = "Band 2 Knee", label = "2 Knee" },
+  # page 4
+  { param = "Band 1 Attack", label = "1 Att" },
+  { param = "Band 2 Attack", label = "2 Att" },
+  { param = "Band 3 Attack", label = "3 Att" },
+  { param = "Band 4 Attack", label = "4 Att" },
+  { param = "Band 5 Attack", label = "5 Att" },
+  { param = "Band 6 Attack", label = "6 Att" },
+  { param = "Band 3 Knee", label = "3 Knee" },
+  { param = "Band 4 Knee", label = "4 Knee" },
+  # page 5
+  { param = "Band 1 Release", label = "1 Rel" },
+  { param = "Band 2 Release", label = "2 Rel" },
+  { param = "Band 3 Release", label = "3 Rel" },
+  { param = "Band 4 Release", label = "4 Rel" },
+  { param = "Band 5 Release", label = "5 Rel" },
+  { param = "Band 6 Release", label = "6 Rel" },
+  { param = "Band 5 Knee", label = "5 Knee" },
+  { param = "Band 6 Knee", label = "6 Knee" },
+]
+buttons = { f1 = { param = "Band 1 Enabled" }, f2 = { param = "Band 2 Enabled" }, f3 = { param = "Band 3 Enabled" }, f4 = { param = "Band 4 Enabled" }, f5 = { param = "Band 5 Enabled" }, f6 = { param = "Band 6 Enabled" }, f8 = { param = "Bypass" } }

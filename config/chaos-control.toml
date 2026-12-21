@@ -23,14 +23,14 @@ jog_scrub_step_qn = 0.0625   # jog wheel with Scrub on
 follow_mixer_visibility = true   # skip tracks hidden in the mixer
 
 [colors]
-# Track colours are mapped to the nearest of the 8 strip colours:
+# Track colors are mapped to the nearest of the 8 strip colors:
 # off, red, green, yellow, blue, magenta, cyan, white
-uncolored = "white"      # tracks without a custom colour
-plugin_mode = "cyan"     # strip colour while editing a plugin
-# send_mode = "green"    # uncomment to override track colours in send mode
+uncolored = "white"      # tracks without a custom color
+plugin_mode = "cyan"     # strip color while editing a plugin
+# send_mode = "green"    # uncomment to override track colors in send mode
 
-# Fine-tune how track colours are matched (hue in degrees, 0..360).
-min_saturation = 0.18    # greyer than this -> `grey`
+# Fine-tune how track colors are matched (hue in degrees, 0..360).
+min_saturation = 0.18    # grayer than this -> `grey`
 min_brightness = 0.12    # darker than this -> `dark`
 grey = "white"
 dark = "white"
@@ -41,7 +41,7 @@ hue_blue = 200.0
 hue_magenta = 265.0
 hue_red = 335.0
 
-# Name rules win over the track colour. First match wins; names are case-insensitive parts.
+# Name rules win over the track color. First match wins; names are case-insensitive parts.
 # [[colors.rule]]
 # name = "drum"
 # color = "red"

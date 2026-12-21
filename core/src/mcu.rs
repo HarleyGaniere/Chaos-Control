@@ -248,11 +248,11 @@ pub fn fader(strip: u8, value: u16) -> [u8; 3] {
 pub enum RingMode {
     /// One LED lit (good for pan).
     Dot,
-    /// Bar from the centre outwards (boost/cut, e.g. EQ gain).
+    /// Bar from the center outwards (boost/cut, e.g. EQ gain).
     BoostCut,
     /// Bar from the left (good for levels and most plugin parameters).
     Wrap,
-    /// Spread from the centre to both sides (good for width / Q).
+    /// Spread from the center to both sides (good for width / Q).
     Spread,
 }
 
@@ -324,7 +324,7 @@ pub fn fit_strip(text: &str) -> String {
     out
 }
 
-/// X-Touch scribble strip backlight colours (X-Touch firmware 1.21 and later in MC mode).
+/// X-Touch scribble strip backlight colors (X-Touch firmware 1.21 and later in MC mode).
 #[derive(Copy, Clone, Debug, PartialEq, Eq, Hash, serde::Deserialize, serde::Serialize)]
 #[serde(rename_all = "lowercase")]
 pub enum StripColor {
@@ -338,7 +338,7 @@ pub enum StripColor {
     White = 7,
 }
 
-/// Set the backlight colour of all eight scribble strips at once.
+/// Set the backlight color of all eight scribble strips at once.
 pub fn strip_colors(colors: &[StripColor; STRIPS]) -> Vec<u8> {
     let mut msg = Vec::with_capacity(SYSEX_HEADER.len() + 2 + STRIPS);
     msg.extend_from_slice(&SYSEX_HEADER);

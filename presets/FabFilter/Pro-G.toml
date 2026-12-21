@@ -1,0 +1,27 @@
+# Chaos Control preset: FabFilter Pro-G
+#
+# Load it in the editor (Plugin pages > Presets) or paste the [[plugin]] page into
+# chaos-control.toml. Parameters are matched by name: the exact name first, otherwise the
+# first parameter whose name contains it. If the editor marks a parameter as not found,
+# pick the right one from the list next to it.
+#
+# F8: bypass.
+
+[[plugin]]
+name = "Pro-G"
+color = "yellow"
+encoders = [
+  # page 1
+  { param = "Threshold", label = "Thresh" },
+  { param = "Ratio", label = "Ratio" },
+  { param = "Range", label = "Range" },
+  { param = "Attack", label = "Attack" },
+  { param = "Hold", label = "Hold" },
+  { param = "Release", label = "Releas" },
+  { param = "Knee", label = "Knee" },
+  { param = "Lookahead", label = "Lookahd" },
+  # page 2
+  { param = "Style", label = "Style" },
+  { param = "Output Level", label = "Output", ring = "boost_cut", default = 0.5 },
+]
+buttons = { f8 = { param = "Bypass" } }

@@ -1,0 +1,29 @@
+# Chaos Control preset: FabFilter Pro-C 2
+#
+# Load it in the editor (Plugin pages > Presets) or paste the [[plugin]] page into
+# chaos-control.toml. Parameters are matched by name: the exact name first, otherwise the
+# first parameter whose name contains it. If the editor marks a parameter as not found,
+# pick the right one from the list next to it.
+#
+# F1: auto release, F2: auto gain, F8: bypass.
+
+[[plugin]]
+name = "Pro-C 2"
+color = "yellow"
+encoders = [
+  # page 1
+  { param = "Threshold", label = "Thresh" },
+  { param = "Ratio", label = "Ratio" },
+  { param = "Knee", label = "Knee" },
+  { param = "Range", label = "Range" },
+  { param = "Attack", label = "Attack" },
+  { param = "Release", label = "Releas" },
+  { param = "Dry", label = "Dry" },
+  { param = "Output Level", label = "Output", ring = "boost_cut", default = 0.5 },
+  # page 2
+  { param = "Lookahead", label = "Lookahd" },
+  { param = "Hold", label = "Hold" },
+  { param = "Style", label = "Style" },
+  { param = "Output Pan", label = "Pan", ring = "boost_cut", default = 0.5 },
+]
+buttons = { f1 = { param = "Auto Release" }, f2 = { param = "Auto Gain" }, f8 = { param = "Bypass" } }

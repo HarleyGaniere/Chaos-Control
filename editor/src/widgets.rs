@@ -11,6 +11,8 @@ pub struct BindingContext<'a> {
     /// `Some` on a plugin page, where buttons can also bind parameters; holds the parameter
     /// names of the page's plugin when they are known.
     pub params: Option<Option<&'a [String]>>,
+    /// REAPER action names.
+    pub actions: &'a crate::actions::Actions,
 }
 
 #[derive(Copy, Clone, PartialEq, Eq)]
@@ -94,7 +96,9 @@ pub fn binding_editor(
             );
         }
         Kind::Command => {
-            ui.label("Command ID or name:");
+            action_search(ui, (id, "actions"), ctx.actions, &mut b.command);
+            ui.add_space(4.0);
+            ui.label("Or type a command ID or name:");
             let mut text = match &b.command {
                 Some(CommandRef::Id(i)) => i.to_string(),
                 Some(CommandRef::Name(n)) => n.clone(),
@@ -108,14 +112,23 @@ pub fn binding_editor(
                     Err(_) => CommandRef::Name(text.to_string()),
                 });
             }
-            ui.label(
-                RichText::new(
-                    "In REAPER: Actions > Show action list, right-click the action > Copy selected action command ID, \
-                     then paste here.",
-                )
-                .weak()
-                .small(),
-            );
+            match b.command.as_ref().and_then(|c| ctx.actions.name(c)) {
+                Some(name) => {
+                    ui.label(RichText::new(name).strong());
+                }
+                None if ctx.actions.has_reaper_list() => {
+                    ui.colored_label(ui.visuals().warn_fg_color, "No REAPER action with that ID or name.");
+                }
+                None => {
+                    ui.label(
+                        RichText::new(
+                            "Open the editor from REAPER (Open editor button or action) to see action names here.",
+                        )
+                        .weak()
+                        .small(),
+                    );
+                }
+            }
             let mut led = b.led.unwrap_or(true);
             if ui.checkbox(&mut led, "Light the button when the action is on").changed() {
                 b.led = if led { None } else { Some(false) };
@@ -173,10 +186,17 @@ pub fn param_field(ui: &mut egui::Ui, id: impl egui::AsIdSalt, param: &mut Param
     let mut text = param_text(param);
     let edit = egui::TextEdit::singleline(&mut text).desired_width(140.0).hint_text("index or name");
     let response = ui.add(edit);
-    if let (ParamRef::Index(i), Some(names)) = (&*param, names)
-        && let Some(name) = names.get(*i as usize)
-    {
-        response.on_hover_text(name);
+    if let Some(names) = names {
+        match resolve(names, param) {
+            Some(i) => {
+                response.on_hover_text(format!("{i}: {}", names[i]));
+            }
+            None => {
+                response.on_hover_text("Not found in this plugin's parameters");
+                ui.colored_label(ui.visuals().warn_fg_color, "⚠")
+                    .on_hover_text("Not found in this plugin's parameters");
+            }
+        }
     }
     if text != param_text(param) {
         *param = match text.trim().parse::<u32>() {
@@ -187,9 +207,13 @@ pub fn param_field(ui: &mut egui::Ui, id: impl egui::AsIdSalt, param: &mut Param
     if let Some(names) = names {
         ui.push_id(id, |ui| {
             ui.menu_button("▾", |ui| {
-                egui::ScrollArea::vertical().max_height(420.0).show(ui, |ui| {
-                    for (i, name) in names.iter().enumerate() {
-                        if ui.button(format!("{i}: {name}")).clicked() {
+                let filter = search_box(ui, "Search parameters");
+                let matching: Vec<usize> =
+                    (0..names.len()).filter(|&i| matches_filter(&format!("{i} {}", names[i]), &filter)).collect();
+                let row = ui.spacing().interact_size.y;
+                egui::ScrollArea::vertical().max_height(420.0).show_rows(ui, row, matching.len(), |ui, range| {
+                    for &i in &matching[range] {
+                        if ui.button(format!("{i}: {}", names[i])).clicked() {
                             *param = param_ref_for(names, i);
                             ui.close();
                         }
@@ -197,6 +221,96 @@ pub fn param_field(ui: &mut egui::Ui, id: impl egui::AsIdSalt, param: &mut Param
                 });
             });
         });
+    }
+}
+
+/// A search field at the top of a menu; its text is kept while the menu is open.
+fn search_box(ui: &mut egui::Ui, hint: &str) -> String {
+    let id = ui.scope_id().with("search");
+    let mut text: String = ui.data_mut(|d| d.get_temp(id).unwrap_or_default());
+    let response = ui.add(egui::TextEdit::singleline(&mut text).hint_text(hint).desired_width(380.0));
+    if ui.memory(|m| m.focused().is_none()) {
+        response.request_focus();
+    }
+    ui.data_mut(|d| d.insert_temp(id, text.clone()));
+    ui.separator();
+    text
+}
+
+/// Every word of the filter appears in the text (case-insensitive).
+fn matches_filter(text: &str, filter: &str) -> bool {
+    let text = text.to_lowercase();
+    filter.to_lowercase().split_whitespace().all(|w| text.contains(w))
+}
+
+/// Pick a REAPER action from the list REAPER saved, by typing part of its name.
+pub fn action_search(
+    ui: &mut egui::Ui,
+    id: impl egui::AsIdSalt,
+    actions: &crate::actions::Actions,
+    command: &mut Option<CommandRef>,
+) {
+    ui.push_id(id, |ui| {
+        ui.menu_button("Search REAPER actions…", |ui| {
+            if !actions.has_reaper_list() {
+                ui.label(
+                    RichText::new("Showing only a few actions. Open the editor from REAPER to search all of them.")
+                        .weak()
+                        .small(),
+                );
+            }
+            let filter = search_box(ui, "Type part of an action name, e.g. \"metronome\"");
+            let matching: Vec<&chaos_core::action_list::ActionInfo> = actions
+                .list
+                .iter()
+                .filter(|a| {
+                    matches_filter(&format!("{} {} {}", a.id, a.named.as_deref().unwrap_or(""), a.name), &filter)
+                })
+                .collect();
+            ui.label(RichText::new(format!("{} actions", matching.len())).weak().small());
+            let row = ui.spacing().interact_size.y;
+            egui::ScrollArea::vertical().max_height(440.0).min_scrolled_width(420.0).show_rows(
+                ui,
+                row,
+                matching.len(),
+                |ui, range| {
+                    for a in &matching[range] {
+                        let r = ui.button(&a.name).on_hover_text(match &a.named {
+                            Some(n) => n.clone(),
+                            None => format!("Command ID {}", a.id),
+                        });
+                        if r.clicked() {
+                            *command = Some(crate::actions::Actions::reference(a));
+                            ui.close();
+                        }
+                    }
+                },
+            );
+        });
+    });
+}
+
+/// Index of the parameter a reference points to, matched like the surface does: by index,
+/// or by exact name first and then by the first name containing it.
+pub fn resolve(names: &[String], param: &ParamRef) -> Option<usize> {
+    match param {
+        ParamRef::Index(i) => ((*i as usize) < names.len()).then_some(*i as usize),
+        ParamRef::Name(name) => {
+            let wanted = name.to_lowercase();
+            let lower: Vec<String> = names.iter().map(|n| n.to_lowercase()).collect();
+            lower.iter().position(|n| *n == wanted).or_else(|| lower.iter().position(|n| n.contains(&wanted)))
+        }
+    }
+}
+
+pub fn resolves(names: &[String], param: &ParamRef) -> bool {
+    resolve(names, param).is_some()
+}
+
+pub fn encoder_param(e: &RawEncoder) -> &ParamRef {
+    match e {
+        RawEncoder::Simple(p) => p,
+        RawEncoder::Detailed { param, .. } => param,
     }
 }
 
@@ -369,7 +483,7 @@ pub fn color_combo(ui: &mut egui::Ui, id: impl egui::AsIdSalt, color: &mut Strip
     });
 }
 
-/// Colour picker where "none" means `none_text` decides.
+/// Color picker where "none" means `none_text` decides.
 pub fn optional_color_combo(
     ui: &mut egui::Ui,
     id: impl egui::AsIdSalt,
@@ -391,6 +505,14 @@ pub fn optional_color_combo(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn filter_matches_all_words() {
+        assert!(matches_filter("40364 Options: Toggle metronome", "metro"));
+        assert!(matches_filter("40364 Options: Toggle metronome", "toggle METRO"));
+        assert!(!matches_filter("40364 Options: Toggle metronome", "metro click"));
+        assert!(matches_filter("anything", ""));
+    }
 
     #[test]
     fn short_names() {

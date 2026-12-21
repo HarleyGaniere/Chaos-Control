@@ -1,0 +1,28 @@
+# Chaos Control preset: FabFilter Timeless 3
+#
+# Load it in the editor (Plugin pages > Presets) or paste the [[plugin]] page into
+# chaos-control.toml. Parameters are matched by name: the exact name first, otherwise the
+# first parameter whose name contains it. If the editor marks a parameter as not found,
+# pick the right one from the list next to it.
+#
+# F1: ping-pong, F8: bypass.
+
+[[plugin]]
+name = "Timeless 3"
+color = "blue"
+encoders = [
+  # page 1
+  { param = "Time", label = "Time" },
+  { param = "Feedback", label = "Fdbk" },
+  { param = "Mix", label = "Mix" },
+  { param = "Width", label = "Width" },
+  { param = "Drive", label = "Drive" },
+  { param = "Filter 1 Frequency", label = "F1 Freq" },
+  { param = "Filter 1 Resonance", label = "F1 Res" },
+  { param = "Output Level", label = "Output", ring = "boost_cut", default = 0.5 },
+  # page 2
+  { param = "Filter 2 Frequency", label = "F2 Freq" },
+  { param = "Filter 2 Resonance", label = "F2 Res" },
+  { param = "Pan", label = "Pan", ring = "boost_cut", default = 0.5 },
+]
+buttons = { f1 = { param = "Ping" }, f8 = { param = "Bypass" } }

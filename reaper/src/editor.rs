@@ -7,6 +7,7 @@ use std::ptr::null_mut;
 use std::sync::atomic::{AtomicI32, Ordering};
 
 use chaos_core::Daw;
+use chaos_core::action_list::{self, ActionInfo};
 use reaper_low::Reaper;
 
 use crate::reaper_daw::ReaperDaw;
@@ -63,9 +64,44 @@ fn editor_path(reaper: &Reaper) -> PathBuf {
 
 pub fn open() {
     let reaper = Reaper::get();
+    save_action_list(reaper);
     let program = editor_path(reaper);
     if let Err(e) = std::process::Command::new(&program).arg(config_path(reaper)).spawn() {
         ReaperDaw::new(*reaper)
             .log(&format!("could not start the editor ({e}). Copy {EDITOR_NAME} into REAPER's UserPlugins folder."));
+    }
+}
+
+/// Save the names of all actions in the main section, so the editor can show "Track: Insert
+/// new track" instead of "40001" and offer a searchable list.
+fn save_action_list(reaper: &Reaper) {
+    let mut actions = Vec::new();
+    unsafe {
+        let section = reaper.SectionFromUniqueID(0);
+        if section.is_null() {
+            return;
+        }
+        let mut index = 0;
+        loop {
+            let mut name: *const std::ffi::c_char = std::ptr::null();
+            let id = reaper.kbd_enumerateActions(section, index, &mut name);
+            if id <= 0 {
+                break;
+            }
+            index += 1;
+            if name.is_null() {
+                continue;
+            }
+            let name = CStr::from_ptr(name).to_string_lossy().into_owned();
+            let named = reaper.ReverseNamedCommandLookup(id);
+            let named = (!named.is_null())
+                .then(|| format!("_{}", CStr::from_ptr(named).to_string_lossy()))
+                .filter(|n| n.len() > 1);
+            actions.push(ActionInfo { id, named, name });
+        }
+    }
+    let path = action_list::path_for(&config_path(reaper));
+    if let Err(e) = action_list::save(&path, &actions) {
+        ReaperDaw::new(*reaper).log(&format!("could not write {}: {e}", path.display()));
     }
 }

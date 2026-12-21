@@ -1,0 +1,26 @@
+# Chaos Control preset: FabFilter Twin 3
+#
+# Load it in the editor (Plugin pages > Presets) or paste the [[plugin]] page into
+# chaos-control.toml. Parameters are matched by name: the exact name first, otherwise the
+# first parameter whose name contains it. If the editor marks a parameter as not found,
+# pick the right one from the list next to it.
+
+[[plugin]]
+name = "Twin 3"
+color = "cyan"
+encoders = [
+  # page 1
+  { param = "Filter 1 Frequency", label = "Cutoff" },
+  { param = "Filter 1 Resonance", label = "Res" },
+  { param = "Filter 1 Drive", label = "Drive" },
+  { param = "Attack", label = "Attack" },
+  { param = "Decay", label = "Decay" },
+  { param = "Sustain", label = "Sustain" },
+  { param = "Release", label = "Releas" },
+  { param = "Volume", label = "Volume" },
+  # page 2
+  { param = "Filter 2 Frequency", label = "F2 Cut" },
+  { param = "Filter 2 Resonance", label = "F2 Res" },
+  { param = "Glide", label = "Glide" },
+  { param = "Unison", label = "Unison" },
+]

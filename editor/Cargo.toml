@@ -9,5 +9,6 @@ license.workspace = true
 chaos-core = { path = "../core" }
 eframe = "0.38"
 serde = "1"
-toml = "0.8"
+toml = { version = "0.8", features = ["preserve_order"] }
+rfd = "0.18"
 toml_edit = "0.25"

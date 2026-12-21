@@ -1,0 +1,23 @@
+# Chaos Control preset: FabFilter One
+#
+# Load it in the editor (Plugin pages > Presets) or paste the [[plugin]] page into
+# chaos-control.toml. Parameters are matched by name: the exact name first, otherwise the
+# first parameter whose name contains it. If the editor marks a parameter as not found,
+# pick the right one from the list next to it.
+#
+# The page name "One" is short. It is only used for plugins whose name contains it,
+# and a longer page name always wins.
+
+[[plugin]]
+name = "One"
+color = "cyan"
+encoders = [
+  { param = "Frequency", label = "Cutoff" },
+  { param = "Resonance", label = "Res" },
+  { param = "Attack", label = "Attack" },
+  { param = "Decay", label = "Decay" },
+  { param = "Sustain", label = "Sustain" },
+  { param = "Release", label = "Releas" },
+  { param = "Glide", label = "Glide" },
+  { param = "Volume", label = "Volume" },
+]

@@ -1,0 +1,34 @@
+# Chaos Control preset: FabFilter Volcano 3
+#
+# Load it in the editor (Plugin pages > Presets) or paste the [[plugin]] page into
+# chaos-control.toml. Parameters are matched by name: the exact name first, otherwise the
+# first parameter whose name contains it. If the editor marks a parameter as not found,
+# pick the right one from the list next to it.
+#
+# Page 1: filter 1-4 frequency and resonance. Page 2: drive, pan, mix, output.
+# F1-F4 switch filters on and off, F8: bypass.
+
+[[plugin]]
+name = "Volcano 3"
+color = "red"
+encoders = [
+  # page 1
+  { param = "Filter 1 Frequency", label = "1 Freq" },
+  { param = "Filter 2 Frequency", label = "2 Freq" },
+  { param = "Filter 3 Frequency", label = "3 Freq" },
+  { param = "Filter 4 Frequency", label = "4 Freq" },
+  { param = "Filter 1 Resonance", label = "1 Res" },
+  { param = "Filter 2 Resonance", label = "2 Res" },
+  { param = "Filter 3 Resonance", label = "3 Res" },
+  { param = "Filter 4 Resonance", label = "4 Res" },
+  # page 2
+  { param = "Filter 1 Drive", label = "1 Drive" },
+  { param = "Filter 2 Drive", label = "2 Drive" },
+  { param = "Filter 3 Drive", label = "3 Drive" },
+  { param = "Filter 4 Drive", label = "4 Drive" },
+  { param = "Filter 1 Pan", label = "1 Pan", ring = "boost_cut", default = 0.5 },
+  { param = "Filter 2 Pan", label = "2 Pan", ring = "boost_cut", default = 0.5 },
+  { param = "Mix", label = "Mix" },
+  { param = "Output Level", label = "Output", ring = "boost_cut", default = 0.5 },
+]
+buttons = { f1 = { param = "Filter 1 Enabled" }, f2 = { param = "Filter 2 Enabled" }, f3 = { param = "Filter 3 Enabled" }, f4 = { param = "Filter 4 Enabled" }, f8 = { param = "Bypass" } }

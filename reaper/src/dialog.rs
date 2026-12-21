@@ -101,7 +101,7 @@ mod swell_dialog {
             s.SWELL_MakeButton(0, c"Open editor...".as_ptr(), IDC_EDITOR, 62, 44, 80, 14, WS_TABSTOP);
             s.SWELL_MakeLabel(
                 -1,
-                c"Buttons, plugin pages and colours are set in the editor.".as_ptr(),
+                c"Buttons, plugin pages and colors are set in the editor.".as_ptr(),
                 NO_ID,
                 6,
                 64,

@@ -54,7 +54,7 @@ pub trait Daw {
     /// Whether a handle kept from earlier still points at an existing track.
     fn is_valid(&self, t: Self::Track) -> bool;
     fn name(&self, t: Self::Track) -> String;
-    /// Custom track colour as RGB, if the track has one.
+    /// Custom track color as RGB, if the track has one.
     fn color(&self, t: Self::Track) -> Option<(u8, u8, u8)>;
     /// Volume and pan as shown in the DAW's track UI.
     fn vol_pan(&self, t: Self::Track) -> (f64, f64);

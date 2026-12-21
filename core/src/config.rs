@@ -90,9 +90,9 @@ impl Default for General {
 pub struct Colors {
     #[serde(flatten)]
     pub matching: ColorMatching,
-    /// Colour for tracks with no custom colour.
+    /// Color for tracks with no custom color.
     pub uncolored: StripColor,
-    /// Strip colour in send mode and plugin mode (overrides track colours).
+    /// Strip color in send mode and plugin mode (overrides track colors).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub send_mode: Option<StripColor>,
     pub plugin_mode: StripColor,
@@ -469,10 +469,22 @@ impl Config {
         (config, warnings)
     }
 
-    /// First plugin page whose name matches the given FX name.
+    /// The plugin page for an FX name: of the pages whose name it contains, the most specific
+    /// (longest) one, so "Pro-R 2" beats "Pro-R". Ties go to the first page.
     pub fn plugin_page(&self, fx_name: &str) -> Option<&PluginPage> {
+        self.plugin_page_index(fx_name).map(|i| &self.plugins[i])
+    }
+
+    pub fn plugin_page_index(&self, fx_name: &str) -> Option<usize> {
         let fx_name = fx_name.to_lowercase();
-        self.plugins.iter().find(|p| fx_name.contains(&p.name.to_lowercase()))
+        let mut best: Option<(usize, usize)> = None;
+        for (i, page) in self.plugins.iter().enumerate() {
+            let name = page.name.trim().to_lowercase();
+            if !name.is_empty() && fx_name.contains(&name) && best.is_none_or(|(_, len)| name.len() > len) {
+                best = Some((i, name.len()));
+            }
+        }
+        best.map(|(i, _)| i)
     }
 
     pub fn color_rule(&self, track_name: &str) -> Option<StripColor> {
@@ -611,9 +623,18 @@ mod tests {
         assert_eq!(config.buttons.get(&Button::F3), Some(&Action::Fx { name: "ReaEQ".into(), insert: true }));
         assert!(!config.buttons.contains_key(&Button::Marker));
         let page = config.plugin_page("VST: ReaComp (Cockos)").unwrap();
+        assert!(config.plugin_page("VST3: Pro-R 2 (FabFilter)").is_none());
         assert_eq!(page.encoders.len(), 3);
         assert_eq!(page.encoders[2].ring, RingMode::BoostCut);
         assert!(matches!(page.buttons.get(&Button::F1), Some(Action::Param { .. })));
+    }
+
+    #[test]
+    fn most_specific_plugin_page_wins() {
+        let text = "[[plugin]]\nname = \"Pro-R\"\n[[plugin]]\nname = \"Pro-R 2\"\n";
+        let (config, _) = Config::parse(text).unwrap();
+        assert_eq!(config.plugin_page("VST3: Pro-R 2 (FabFilter)").unwrap().name, "Pro-R 2");
+        assert_eq!(config.plugin_page("VST3: Pro-R (FabFilter)").unwrap().name, "Pro-R");
     }
 
     #[test]

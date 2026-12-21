@@ -1,0 +1,27 @@
+# Chaos Control preset: FabFilter Pro-R 2
+#
+# Load it in the editor (Plugin pages > Presets) or paste the [[plugin]] page into
+# chaos-control.toml. Parameters are matched by name: the exact name first, otherwise the
+# first parameter whose name contains it. If the editor marks a parameter as not found,
+# pick the right one from the list next to it.
+#
+# F8: bypass. Chaos Control uses the most specific page, so this one wins over Pro-R.
+
+[[plugin]]
+name = "Pro-R 2"
+color = "magenta"
+encoders = [
+  # page 1
+  { param = "Space", label = "Space" },
+  { param = "Decay", label = "Decay" },
+  { param = "Brightness", label = "Bright" },
+  { param = "Character", label = "Charctr" },
+  { param = "Distance", label = "Distnc" },
+  { param = "Width", label = "Width" },
+  { param = "Predelay", label = "PreDly" },
+  { param = "Mix", label = "Mix" },
+  # page 2
+  { param = "Output Level", label = "Output", ring = "boost_cut", default = 0.5 },
+  { param = "Thickness", label = "Thick" },
+]
+buttons = { f8 = { param = "Bypass" } }

@@ -1,18 +1,18 @@
-//! Mapping 24-bit DAW track colours onto the 8 X-Touch scribble strip colours.
+//! Mapping 24-bit DAW track colors onto the 8 X-Touch scribble strip colors.
 
 use crate::mcu::StripColor;
 
-/// Tunables for the colour mapping (exposed in the config file under `[colors]`).
+/// Tunables for the color mapping (exposed in the config file under `[colors]`).
 #[derive(Clone, Debug, PartialEq, serde::Deserialize, serde::Serialize)]
 #[serde(default)]
 pub struct ColorMatching {
-    /// Below this saturation (0..1) a colour counts as grey and maps to `grey`.
+    /// Below this saturation (0..1) a color counts as gray and maps to `grey`.
     pub min_saturation: f64,
-    /// Below this brightness (0..1) a colour maps to `dark`.
+    /// Below this brightness (0..1) a color maps to `dark`.
     pub min_brightness: f64,
     pub grey: StripColor,
     pub dark: StripColor,
-    /// Hue boundaries in degrees, going round the colour wheel starting at red.
+    /// Hue boundaries in degrees, going round the color wheel starting at red.
     /// red → yellow → green → cyan → blue → magenta → (back to red).
     pub hue_yellow: f64,
     pub hue_green: f64,

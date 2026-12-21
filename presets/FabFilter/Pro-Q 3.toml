@@ -1,0 +1,47 @@
+# Chaos Control preset: FabFilter Pro-Q 3
+#
+# Load it in the editor (Plugin pages > Presets) or paste the [[plugin]] page into
+# chaos-control.toml. Parameters are matched by name: the exact name first, otherwise the
+# first parameter whose name contains it. If the editor marks a parameter as not found,
+# pick the right one from the list next to it.
+#
+# Page 1: band 1-8 frequency. Page 2: gain (push for 0 dB). Page 3: Q. Page 4: output.
+# F1-F8 switch bands 1-8 on and off. Channel Left/Right change the page.
+
+[[plugin]]
+name = "Pro-Q 3"
+color = "green"
+encoders = [
+  # page 1
+  { param = "Band 1 Frequency", label = "1 Freq" },
+  { param = "Band 2 Frequency", label = "2 Freq" },
+  { param = "Band 3 Frequency", label = "3 Freq" },
+  { param = "Band 4 Frequency", label = "4 Freq" },
+  { param = "Band 5 Frequency", label = "5 Freq" },
+  { param = "Band 6 Frequency", label = "6 Freq" },
+  { param = "Band 7 Frequency", label = "7 Freq" },
+  { param = "Band 8 Frequency", label = "8 Freq" },
+  # page 2
+  { param = "Band 1 Gain", label = "1 Gain", ring = "boost_cut", default = 0.5 },
+  { param = "Band 2 Gain", label = "2 Gain", ring = "boost_cut", default = 0.5 },
+  { param = "Band 3 Gain", label = "3 Gain", ring = "boost_cut", default = 0.5 },
+  { param = "Band 4 Gain", label = "4 Gain", ring = "boost_cut", default = 0.5 },
+  { param = "Band 5 Gain", label = "5 Gain", ring = "boost_cut", default = 0.5 },
+  { param = "Band 6 Gain", label = "6 Gain", ring = "boost_cut", default = 0.5 },
+  { param = "Band 7 Gain", label = "7 Gain", ring = "boost_cut", default = 0.5 },
+  { param = "Band 8 Gain", label = "8 Gain", ring = "boost_cut", default = 0.5 },
+  # page 3
+  { param = "Band 1 Q", label = "1 Q", ring = "dot" },
+  { param = "Band 2 Q", label = "2 Q", ring = "dot" },
+  { param = "Band 3 Q", label = "3 Q", ring = "dot" },
+  { param = "Band 4 Q", label = "4 Q", ring = "dot" },
+  { param = "Band 5 Q", label = "5 Q", ring = "dot" },
+  { param = "Band 6 Q", label = "6 Q", ring = "dot" },
+  { param = "Band 7 Q", label = "7 Q", ring = "dot" },
+  { param = "Band 8 Q", label = "8 Q", ring = "dot" },
+  # page 4
+  { param = "Output Level", label = "Output", ring = "boost_cut", default = 0.5 },
+  { param = "Output Pan", label = "Pan", ring = "boost_cut", default = 0.5 },
+  { param = "Gain Scale", label = "Scale" },
+]
+buttons = { f1 = { param = "Band 1 Enabled" }, f2 = { param = "Band 2 Enabled" }, f3 = { param = "Band 3 Enabled" }, f4 = { param = "Band 4 Enabled" }, f5 = { param = "Band 5 Enabled" }, f6 = { param = "Band 6 Enabled" }, f7 = { param = "Band 7 Enabled" }, f8 = { param = "Band 8 Enabled" } }

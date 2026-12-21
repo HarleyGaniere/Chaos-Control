@@ -4,12 +4,17 @@
 //! with the right path from the "Open editor" button or action. The surface reloads the file
 //! about a second after it is saved.
 
+mod actions;
 mod doc;
 mod layout;
+mod presets;
+mod settings;
+mod theme;
 mod widgets;
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
+use std::sync::mpsc;
 use std::time::{Duration, Instant, SystemTime};
 
 use chaos_core::config::{
@@ -19,7 +24,11 @@ use chaos_core::mcu::{Button, StripColor};
 use chaos_core::plugin_cache::PluginCache;
 use eframe::egui::{self, RichText};
 
+use actions::Actions;
 use doc::{ConfigFile, Model};
+use presets::PresetFile;
+use settings::Settings;
+use theme::{Appearance, Palette, SystemTheme};
 use widgets::{BindingContext, binding_editor, color_combo, encoder_row, param_names_for, short_fx_name};
 
 fn main() -> eframe::Result {
@@ -32,7 +41,7 @@ fn main() -> eframe::Result {
             .with_min_inner_size([760.0, 480.0]),
         ..Default::default()
     };
-    eframe::run_native("Chaos Control editor", options, Box::new(|_cc| Ok(Box::new(Editor::new(path)))))
+    eframe::run_native("Chaos Control editor", options, Box::new(|cc| Ok(Box::new(Editor::new(path, &cc.egui_ctx)))))
 }
 
 /// REAPER's default resource folder, for when the editor is started by hand.
@@ -54,6 +63,14 @@ enum Tab {
     Plugins,
     Colors,
     General,
+    Settings,
+}
+
+enum PresetCmd {
+    Create,
+    Load(PathBuf),
+    LoadAll(String),
+    Save,
 }
 
 #[derive(Copy, Clone, PartialEq, Eq)]
@@ -82,11 +99,32 @@ struct Editor {
     disk_mtime: Option<SystemTime>,
     changed_on_disk: bool,
     next_disk_check: Instant,
+    settings: Settings,
+    settings_path: PathBuf,
+    system_theme: SystemTheme,
+    palette: Option<Palette>,
+    actions: Actions,
+    presets: Vec<PresetFile>,
+    /// When the model first differed from the file, for autosave.
+    dirty_since: Option<Instant>,
+    confirm_reload: bool,
+    folder_pick: Option<mpsc::Receiver<Option<PathBuf>>>,
 }
 
 impl Editor {
-    fn new(path: PathBuf) -> Editor {
+    fn new(path: PathBuf, ctx: &egui::Context) -> Editor {
+        theme::install_fonts(ctx);
+        let settings_path = Settings::path_for(&path);
         let mut editor = Editor {
+            settings: Settings::load(&settings_path),
+            settings_path,
+            system_theme: SystemTheme::watch(ctx.clone()),
+            palette: None,
+            actions: Actions::load(&path),
+            presets: Vec::new(),
+            dirty_since: None,
+            confirm_reload: false,
+            folder_pick: None,
             path,
             file: None,
             model: None,
@@ -108,7 +146,48 @@ impl Editor {
             next_disk_check: Instant::now(),
         };
         editor.reload();
+        editor.refresh_presets();
         editor
+    }
+
+    fn presets_dir(&self) -> PathBuf {
+        self.settings.presets_dir(&self.path)
+    }
+
+    fn refresh_presets(&mut self) {
+        self.presets = presets::list(&self.presets_dir());
+    }
+
+    fn save_settings(&mut self) {
+        if let Err(e) = self.settings.save(&self.settings_path) {
+            self.status = e;
+        }
+    }
+
+    /// Add the pages from a preset file, replacing pages with the same name.
+    fn load_preset(&mut self, path: &Path) {
+        let Some(model) = &mut self.model else { return };
+        match presets::load(path) {
+            Ok(pages) => {
+                let mut names = Vec::new();
+                for page in pages {
+                    names.push(page.name.clone());
+                    let same = model.plugins.iter().position(|p| p.name.trim().eq_ignore_ascii_case(page.name.trim()));
+                    match same {
+                        Some(i) => {
+                            model.plugins[i] = page;
+                            self.page = i;
+                        }
+                        None => {
+                            model.plugins.push(page);
+                            self.page = model.plugins.len() - 1;
+                        }
+                    }
+                }
+                self.status = format!("Loaded preset: {}.", names.join(", "));
+            }
+            Err(e) => self.status = e,
+        }
     }
 
     fn reload(&mut self) {
@@ -146,7 +225,12 @@ impl Editor {
         let (Some(file), Some(model)) = (&mut self.file, &self.model) else { return };
         match file.save(&self.path, model) {
             Ok(warnings) => {
-                self.status = "Saved. The X-Touch picks it up within a second.".into();
+                self.status = if self.settings.autosave {
+                    "All changes saved. The X-Touch picks them up within a second.".into()
+                } else {
+                    "Saved. The X-Touch picks it up within a second.".into()
+                };
+                self.dirty_since = None;
                 self.warnings = warnings;
                 self.disk_mtime = mtime(&self.path);
                 self.changed_on_disk = false;
@@ -178,6 +262,9 @@ impl Editor {
         }
         // New plugins seen by the surface show up in the pickers without restarting.
         self.load_cache();
+        if self.tab == Tab::Plugins {
+            self.refresh_presets();
+        }
     }
 }
 
@@ -187,10 +274,33 @@ fn mtime(path: &Path) -> Option<SystemTime> {
 
 impl eframe::App for Editor {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+        theme::apply(ui.ctx(), self.settings.appearance, &self.system_theme, &mut self.palette);
         self.check_disk();
-        ui.ctx().request_repaint_after(Duration::from_secs(1));
+        ui.ctx().request_repaint_after(Duration::from_millis(500));
         if ui.ctx().input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, egui::Key::S)) {
             self.save();
+        }
+        if let Some(rx) = &self.folder_pick
+            && let Ok(picked) = rx.try_recv()
+        {
+            self.folder_pick = None;
+            if let Some(dir) = picked {
+                self.settings.presets_folder = dir.display().to_string();
+                self.save_settings();
+                self.refresh_presets();
+            }
+        }
+        let dirty = self.dirty();
+        // Autosave shortly after the last change, so typing doesn't write on every key.
+        match (dirty, self.dirty_since) {
+            (false, _) => self.dirty_since = None,
+            (true, None) => self.dirty_since = Some(Instant::now()),
+            (true, Some(since)) => {
+                let busy = ui.ctx().input(|i| i.pointer.any_down());
+                if self.settings.autosave && !busy && since.elapsed() > Duration::from_millis(700) {
+                    self.save();
+                }
+            }
         }
         let dirty = self.dirty();
 
@@ -202,16 +312,32 @@ impl eframe::App for Editor {
                 ui.label(RichText::new(self.path.display().to_string()).monospace().weak());
             });
             ui.horizontal(|ui| {
-                let save = ui.add_enabled(self.model.is_some(), egui::Button::new(if dirty { "Save *" } else { "Save" }));
-                if save.on_hover_text("Ctrl+S").clicked() {
-                    self.save();
+                if !self.settings.autosave {
+                    let save =
+                        ui.add_enabled(self.model.is_some(), egui::Button::new(if dirty { "Save *" } else { "Save" }));
+                    if save.on_hover_text("Ctrl+S").clicked() {
+                        self.save();
+                    }
+                    if ui.add_enabled(dirty, egui::Button::new("Undo all changes")).clicked() {
+                        self.model = self.file.as_ref().map(|f| f.saved.clone());
+                        self.status = "Changes discarded.".into();
+                    }
                 }
-                if ui.add_enabled(dirty, egui::Button::new("Undo all changes")).clicked() {
-                    self.model = self.file.as_ref().map(|f| f.saved.clone());
-                    self.status = "Changes discarded.".into();
-                }
-                if ui.button("Reload from disk").clicked() {
-                    self.reload();
+                if self.confirm_reload {
+                    ui.colored_label(ui.visuals().warn_fg_color, "Discard your unsaved changes?");
+                    if ui.button("Discard and reload").clicked() {
+                        self.confirm_reload = false;
+                        self.reload();
+                    }
+                    if ui.button("Cancel").clicked() {
+                        self.confirm_reload = false;
+                    }
+                } else if ui.button("Reload from disk").clicked() {
+                    if dirty {
+                        self.confirm_reload = true;
+                    } else {
+                        self.reload();
+                    }
                 }
                 ui.separator();
                 ui.label(&self.status);
@@ -229,8 +355,9 @@ impl eframe::App for Editor {
             ui.horizontal(|ui| {
                 ui.selectable_value(&mut self.tab, Tab::Buttons, RichText::new("Buttons").strong());
                 ui.selectable_value(&mut self.tab, Tab::Plugins, RichText::new("Plugin pages").strong());
-                ui.selectable_value(&mut self.tab, Tab::Colors, RichText::new("Colours").strong());
+                ui.selectable_value(&mut self.tab, Tab::Colors, RichText::new("Colors").strong());
                 ui.selectable_value(&mut self.tab, Tab::General, RichText::new("General").strong());
+                ui.selectable_value(&mut self.tab, Tab::Settings, RichText::new("Settings").strong());
             });
             ui.add_space(2.0);
         });
@@ -239,6 +366,9 @@ impl eframe::App for Editor {
             if let Some(error) = &self.error {
                 ui.colored_label(ui.visuals().error_fg_color, error);
                 ui.label("Fix the file in a text editor, then press \"Reload from disk\".");
+                if self.tab == Tab::Settings {
+                    self.settings_tab(ui);
+                }
                 return;
             }
             match self.tab {
@@ -246,18 +376,28 @@ impl eframe::App for Editor {
                 Tab::Plugins => self.plugins_tab(ui),
                 Tab::Colors => self.colors_tab(ui),
                 Tab::General => self.general_tab(ui),
+                Tab::Settings => self.settings_tab(ui),
             }
         });
     }
 }
 
+impl Drop for Editor {
+    fn drop(&mut self) {
+        // Don't lose the last edit when the window is closed right after it.
+        if self.settings.autosave && self.dirty() {
+            self.save();
+        }
+    }
+}
+
 /// Short description of what a binding does, for the button tiles.
-fn describe_raw(b: &RawBinding) -> String {
+fn describe_raw(b: &RawBinding, actions: &Actions) -> String {
     if let Some(builtin) = b.builtin {
-        return builtin.description().to_string();
+        return tile_text(builtin);
     }
     if let Some(c) = &b.command {
-        return describe_command(c);
+        return actions.describe(c);
     }
     if let Some(fx) = &b.fx {
         return format!("Open {fx}");
@@ -268,36 +408,49 @@ fn describe_raw(b: &RawBinding) -> String {
     "?".into()
 }
 
-fn describe_action(a: &Action) -> String {
+/// A built-in's description without the explanation in parentheses, to fit a tile.
+fn tile_text(b: chaos_core::config::Builtin) -> String {
+    let d = b.description();
+    d.split(" (").next().unwrap_or(d).to_string()
+}
+
+fn describe_action(a: &Action, actions: &Actions) -> String {
     match a {
-        Action::Builtin(b) => b.description().to_string(),
-        Action::Command { command, .. } => describe_command(command),
+        Action::Builtin(b) => tile_text(*b),
+        Action::Command { command, .. } => actions.describe(command),
         Action::Fx { name, .. } => format!("Open {name}"),
         Action::Param { param, .. } => format!("Param {}", widgets::param_text(param)),
     }
 }
 
-fn describe_command(c: &chaos_core::config::CommandRef) -> String {
-    match c {
-        chaos_core::config::CommandRef::Id(id) => format!("Action {id}"),
-        chaos_core::config::CommandRef::Name(n) if n.is_empty() => "Action (not set)".into(),
-        chaos_core::config::CommandRef::Name(n) => format!("Action {n}"),
-    }
-}
+const TILE: [f32; 2] = [136.0, 56.0];
 
-const TILE: [f32; 2] = [122.0, 44.0];
-
-/// One X-Touch button: printed label on top, what it does below.
+/// One X-Touch button: printed label on top, what it does below (up to two lines).
 fn tile(ui: &mut egui::Ui, selected: bool, label: &str, what: &str, custom: bool) -> egui::Response {
+    let body = ui.style().text_styles.get(&egui::TextStyle::Body).map_or(13.0, |f| f.size);
     let mut job = egui::text::LayoutJob { halign: egui::Align::Center, ..Default::default() };
-    let strong = if custom { ui.visuals().strong_text_color() } else { ui.visuals().text_color() };
-    job.append(label, 0.0, egui::TextFormat::simple(egui::FontId::proportional(12.5), strong));
-    job.append("\n", 0.0, egui::TextFormat::default());
-    let small = if custom { ui.visuals().hyperlink_color } else { ui.visuals().weak_text_color() };
-    let short: String =
-        if what.chars().count() > 20 { what.chars().take(19).chain(['…']).collect() } else { what.into() };
-    job.append(&short, 0.0, egui::TextFormat::simple(egui::FontId::proportional(11.0), small));
-    let button = egui::Button::new(job).selected(selected).frame(true).min_size(TILE.into());
+    job.wrap = egui::text::TextWrapping {
+        max_width: TILE[0] - 12.0,
+        max_rows: 3,
+        break_anywhere: false,
+        overflow_character: Some('…'),
+    };
+    let on_highlight = ui.visuals().selection.stroke.color;
+    let strong = match (selected, custom) {
+        (true, _) => on_highlight,
+        (false, true) => ui.visuals().strong_text_color(),
+        (false, false) => ui.visuals().text_color(),
+    };
+    job.append(label, 0.0, egui::TextFormat::simple(egui::FontId::proportional(body * 0.95), strong));
+    job.append("\n", 0.0, egui::TextFormat::simple(egui::FontId::proportional(body * 0.95), strong));
+    let small = match (selected, custom) {
+        (true, _) => on_highlight,
+        (false, true) => ui.visuals().hyperlink_color,
+        (false, false) => ui.visuals().weak_text_color(),
+    };
+    job.append(what, 0.0, egui::TextFormat::simple(egui::FontId::proportional(body * 0.8), small));
+    let button =
+        egui::Button::new(job).wrap_mode(egui::TextWrapMode::Wrap).selected(selected).frame(true).min_size(TILE.into());
     ui.add_sized(TILE, button).on_hover_text(what)
 }
 
@@ -381,8 +534,14 @@ impl Editor {
             ui.label(RichText::new(format!("config name: {name}")).weak().monospace());
             ui.add_space(6.0);
             let mut binding = map.get(name).cloned();
-            let ctx = BindingContext { fx_names: &self.fx_names, params: None };
-            binding_editor(ui, name, &mut binding, defaults.get(&button).map(describe_action), &ctx);
+            let ctx = BindingContext { fx_names: &self.fx_names, params: None, actions: &self.actions };
+            binding_editor(
+                ui,
+                name,
+                &mut binding,
+                defaults.get(&button).map(|a| describe_action(a, &self.actions)),
+                &ctx,
+            );
             match binding {
                 Some(b) => {
                     map.insert(name.to_string(), b);
@@ -395,9 +554,9 @@ impl Editor {
 
         egui::ScrollArea::vertical().show(ui, |ui| {
             let describe = |name: &str| match map.get(name) {
-                Some(b) => (describe_raw(b), true),
+                Some(b) => (describe_raw(b, &self.actions), true),
                 None => match Button::from_name(name).and_then(|b| defaults.get(&b)) {
-                    Some(a) => (describe_action(a), false),
+                    Some(a) => (describe_action(a, &self.actions), false),
                     None => ("—".to_string(), false),
                 },
             };
@@ -409,6 +568,8 @@ impl Editor {
 
     fn plugins_tab(&mut self, ui: &mut egui::Ui) {
         let Some(model) = &mut self.model else { return };
+        let mut preset_cmd = None;
+        let presets_dir = self.settings.presets_dir(&self.path);
         egui::Panel::left("page_list").default_size(220.0).show(ui, |ui| {
             ui.label(RichText::new("Pages").strong());
             ui.label(
@@ -443,6 +604,56 @@ impl Editor {
                     ui.close();
                 }
             });
+
+            ui.add_space(14.0);
+            ui.separator();
+            ui.label(RichText::new("Presets").strong());
+            if !presets_dir.is_dir() {
+                ui.label(RichText::new("The presets folder doesn't exist yet.").weak().small());
+                let create = ui.button("Create presets folder");
+                if create.on_hover_text(presets_dir.display().to_string()).clicked() {
+                    preset_cmd = Some(PresetCmd::Create);
+                }
+            } else {
+                ui.menu_button("Load preset…", |ui| {
+                    if self.presets.is_empty() {
+                        ui.label("No presets in the folder yet.");
+                    }
+                    for p in self.presets.iter().filter(|p| p.folder.is_empty()) {
+                        if ui.button(&p.name).clicked() {
+                            preset_cmd = Some(PresetCmd::Load(p.path.clone()));
+                            ui.close();
+                        }
+                    }
+                    let mut folders: Vec<&str> =
+                        self.presets.iter().map(|p| p.folder.as_str()).filter(|f| !f.is_empty()).collect();
+                    folders.dedup();
+                    for folder in folders {
+                        ui.menu_button(folder, |ui| {
+                            for p in self.presets.iter().filter(|p| p.folder == folder) {
+                                if ui.button(&p.name).clicked() {
+                                    preset_cmd = Some(PresetCmd::Load(p.path.clone()));
+                                    ui.close();
+                                }
+                            }
+                            ui.separator();
+                            if ui.button(format!("Load all {folder} presets")).clicked() {
+                                preset_cmd = Some(PresetCmd::LoadAll(folder.to_string()));
+                                ui.close();
+                            }
+                        });
+                    }
+                });
+                let can_save = !model.plugins.is_empty();
+                let save = ui.add_enabled(can_save, egui::Button::new("Save page as preset"));
+                if save.on_hover_text("Saves the selected page into the presets folder.").clicked() {
+                    preset_cmd = Some(PresetCmd::Save);
+                }
+                if ui.button("Open presets folder").clicked() {
+                    presets::open_folder(&presets_dir);
+                }
+            }
+            ui.label(RichText::new(presets_dir.display().to_string()).weak().small());
         });
 
         egui::CentralPanel::default().show(ui, |ui| {
@@ -461,7 +672,7 @@ impl Editor {
                     ui.label(RichText::new("while this page is shown").weak());
                     ui.add_space(6.0);
                     let mut binding = page.buttons.get(name).cloned();
-                    let ctx = BindingContext { fx_names: &self.fx_names, params: Some(params.as_deref()) };
+                    let ctx = BindingContext { fx_names: &self.fx_names, params: Some(params.as_deref()), actions: &self.actions };
                     binding_editor(ui, &format!("page_{name}"), &mut binding, None, &ctx);
                     match binding {
                         Some(b) => {
@@ -492,15 +703,26 @@ impl Editor {
                         }
                     });
                     ui.separator();
-                    ui.label("Strip colour:");
+                    ui.label("Strip color:");
                     let mut color = page.color;
-                    widgets::optional_color_combo(ui, "page_color", &mut color, "plugin mode colour");
+                    widgets::optional_color_combo(ui, "page_color", &mut color, "plugin mode color");
                     page.color = color;
                     ui.separator();
                     if ui.button("Delete page").clicked() {
                         remove = true;
                     }
                 });
+                let missing = params.as_deref().map_or(0, |names| {
+                    page.encoders.iter().filter(|e| !widgets::resolves(names, widgets::encoder_param(e))).count()
+                });
+                if missing > 0 {
+                    ui.colored_label(
+                        ui.visuals().warn_fg_color,
+                        format!(
+                            "⚠ {missing} encoder parameter(s) weren't found in this plugin. Pick the right ones with ▾."
+                        ),
+                    );
+                }
                 match &params {
                     Some(p) => ui.label(RichText::new(format!("{} parameters known for this plugin.", p.len())).weak()),
                     None => ui.label(
@@ -567,7 +789,7 @@ impl Editor {
                 );
                 ui.add_space(4.0);
                 let describe = |name: &str| match page.buttons.get(name) {
-                    Some(b) => (describe_raw(b), true),
+                    Some(b) => (describe_raw(b, &self.actions), true),
                     None => ("normal".to_string(), false),
                 };
                 if let Some(name) = button_board(ui, self.page_button, describe) {
@@ -579,6 +801,36 @@ impl Editor {
                 self.page = index.saturating_sub(1);
             }
         });
+
+        match preset_cmd {
+            Some(PresetCmd::Create) => {
+                match presets::create(&presets_dir) {
+                    Ok(n) => self.status = format!("Created the presets folder with {n} presets."),
+                    Err(e) => self.status = e,
+                }
+                self.refresh_presets();
+            }
+            Some(PresetCmd::Load(path)) => self.load_preset(&path),
+            Some(PresetCmd::LoadAll(folder)) => {
+                let paths: Vec<PathBuf> =
+                    self.presets.iter().filter(|p| p.folder == folder).map(|p| p.path.clone()).collect();
+                for path in &paths {
+                    self.load_preset(path);
+                }
+                self.status = format!("Loaded {} {folder} presets.", paths.len());
+            }
+            Some(PresetCmd::Save) => {
+                let page = self.model.as_ref().and_then(|m| m.plugins.get(self.page)).cloned();
+                if let Some(page) = page {
+                    match presets::save(&presets_dir, &page) {
+                        Ok(path) => self.status = format!("Saved preset {}.", path.display()),
+                        Err(e) => self.status = e,
+                    }
+                }
+                self.refresh_presets();
+            }
+            None => {}
+        }
     }
 
     fn colors_tab(&mut self, ui: &mut egui::Ui) {
@@ -586,24 +838,24 @@ impl Editor {
         let colors = &mut model.colors;
         egui::ScrollArea::vertical().show(ui, |ui| {
             ui.label(
-                RichText::new("Track colours are matched to the nearest of the eight scribble strip colours.").weak(),
+                RichText::new("Track colors are matched to the nearest of the eight scribble strip colors.").weak(),
             );
             ui.add_space(6.0);
             egui::Grid::new("colors").num_columns(2).spacing([16.0, 6.0]).show(ui, |ui| {
-                ui.label("Tracks without a colour");
+                ui.label("Tracks without a color");
                 color_combo(ui, "uncolored", &mut colors.uncolored);
                 ui.end_row();
                 ui.label("While editing a plugin");
                 color_combo(ui, "plugin_mode", &mut colors.plugin_mode);
                 ui.end_row();
                 ui.label("In send mode");
-                widgets::optional_color_combo(ui, "send_mode", &mut colors.send_mode, "track colours");
+                widgets::optional_color_combo(ui, "send_mode", &mut colors.send_mode, "track colors");
                 ui.end_row();
             });
 
             ui.add_space(12.0);
             ui.label(RichText::new("Name rules").strong());
-            ui.label(RichText::new("A track whose name contains the text gets the colour. First match wins.").weak());
+            ui.label(RichText::new("A track whose name contains the text gets the color. First match wins.").weak());
             let mut remove = None;
             egui::Grid::new("rules").num_columns(3).show(ui, |ui| {
                 for (i, rule) in colors.rule.iter_mut().enumerate() {
@@ -623,13 +875,13 @@ impl Editor {
             }
 
             ui.add_space(12.0);
-            ui.collapsing("Fine-tune colour matching", |ui| {
+            ui.collapsing("Fine-tune color matching", |ui| {
                 let m = &mut colors.matching;
                 egui::Grid::new("matching").num_columns(2).spacing([16.0, 6.0]).show(ui, |ui| {
-                    ui.label("Greyer than this counts as grey");
+                    ui.label("Grayer than this counts as gray");
                     ui.add(egui::Slider::new(&mut m.min_saturation, 0.0..=1.0));
                     ui.end_row();
-                    ui.label("Grey tracks");
+                    ui.label("Gray tracks");
                     color_combo(ui, "grey", &mut m.grey);
                     ui.end_row();
                     ui.label("Darker than this counts as dark");
@@ -680,7 +932,7 @@ impl Editor {
             }
 
             ui.add_space(12.0);
-            ui.label(RichText::new("Behaviour").strong());
+            ui.label(RichText::new("Behavior").strong());
             let g = &mut model.general;
             egui::Grid::new("general").num_columns(2).spacing([16.0, 6.0]).show(ui, |ui| {
                 ui.label("Bank Left/Right moves by");
@@ -735,4 +987,109 @@ impl Editor {
 
 fn new_page(name: &str) -> RawPluginPage {
     RawPluginPage { name: name.to_string(), encoders: Vec::new(), buttons: Default::default(), color: None }
+}
+
+impl Editor {
+    fn settings_tab(&mut self, ui: &mut egui::Ui) {
+        let before = self.settings.clone();
+        egui::ScrollArea::vertical().show(ui, |ui| {
+            ui.label(RichText::new("Appearance").strong());
+            ui.horizontal(|ui| {
+                ui.radio_value(&mut self.settings.appearance, Appearance::System, "Follow the system");
+                ui.radio_value(&mut self.settings.appearance, Appearance::Light, "Light");
+                ui.radio_value(&mut self.settings.appearance, Appearance::Dark, "Dark");
+            });
+            ui.label(
+                RichText::new(
+                    "Uses the Breeze colors (your KDE color scheme when KDE is running) and the desktop font. \
+                     \"Follow the system\" tracks the light/dark setting of KDE, GNOME and other desktops.",
+                )
+                .weak()
+                .small(),
+            );
+
+            ui.add_space(14.0);
+            ui.label(RichText::new("Saving").strong());
+            ui.checkbox(&mut self.settings.autosave, "Save changes automatically");
+            ui.label(
+                RichText::new(
+                    "The X-Touch picks up each change within a second. Turn this off to save by hand (Ctrl+S).",
+                )
+                .weak()
+                .small(),
+            );
+
+            ui.add_space(14.0);
+            ui.label(RichText::new("Plugin page presets").strong());
+            let dir = self.presets_dir();
+            ui.horizontal(|ui| {
+                ui.label("Folder:");
+                ui.add(
+                    egui::TextEdit::singleline(&mut self.settings.presets_folder)
+                        .hint_text(presets::default_dir(&self.path).display().to_string())
+                        .desired_width(420.0),
+                );
+                let picking = self.folder_pick.is_some();
+                if ui.add_enabled(!picking, egui::Button::new("Choose…")).clicked() {
+                    let (tx, rx) = mpsc::channel();
+                    let start =
+                        if dir.is_dir() { dir.clone() } else { self.path.parent().unwrap_or(&self.path).into() };
+                    let ctx = ui.ctx().clone();
+                    std::thread::spawn(move || {
+                        let picked = rfd::FileDialog::new()
+                            .set_title("Folder for Chaos Control presets")
+                            .set_directory(start)
+                            .pick_folder();
+                        let _ = tx.send(picked);
+                        ctx.request_repaint();
+                    });
+                    self.folder_pick = Some(rx);
+                }
+                if ui.button("Use default").clicked() {
+                    self.settings.presets_folder.clear();
+                }
+            });
+            ui.horizontal(|ui| {
+                let label = if dir.is_dir() { "Add missing bundled presets" } else { "Create folder" };
+                if ui
+                    .button(label)
+                    .on_hover_text("Creates the folder and copies in the bundled presets that aren't there yet.")
+                    .clicked()
+                {
+                    match presets::create(&dir) {
+                        Ok(n) => self.status = format!("{n} bundled presets added to {}.", dir.display()),
+                        Err(e) => self.status = e,
+                    }
+                    self.refresh_presets();
+                }
+                if ui.add_enabled(dir.is_dir(), egui::Button::new("Open folder")).clicked() {
+                    presets::open_folder(&dir);
+                }
+            });
+            ui.label(
+                RichText::new(format!(
+                    "{} presets found. Each .toml file holds one [[plugin]] page; subfolders group them.",
+                    self.presets.len()
+                ))
+                .weak()
+                .small(),
+            );
+
+            ui.add_space(14.0);
+            ui.label(RichText::new("REAPER actions").strong());
+            ui.label(if self.actions.has_reaper_list() {
+                format!("{} actions loaded from REAPER.", self.actions.list.len())
+            } else {
+                "Only the built-in action names are known. Open the editor from REAPER (the Open editor button or \
+                 the \"Chaos Control: Open editor\" action) to load REAPER's full action list."
+                    .to_string()
+            });
+        });
+        if self.settings != before {
+            self.save_settings();
+            if self.settings.presets_folder != before.presets_folder {
+                self.refresh_presets();
+            }
+        }
+    }
 }

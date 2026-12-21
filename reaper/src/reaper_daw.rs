@@ -89,7 +89,7 @@ impl Daw for ReaperDaw {
         read_buf(&buf)
     }
 
-    /// Custom track colour as RGB, if set.
+    /// Custom track color as RGB, if set.
     fn color(&self, t: Track) -> Option<(u8, u8, u8)> {
         let native = unsafe { self.r.GetTrackColor(t.0) };
         if native & 0x0100_0000 == 0 {

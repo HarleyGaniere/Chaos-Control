@@ -203,7 +203,7 @@ fn write_rules(colors: &mut Table, rules: &[ColorRule]) {
 }
 
 /// Rewrite all `[[plugin]]` pages, keeping the comment block above the first one.
-fn write_plugins(doc: &mut DocumentMut, pages: &[RawPluginPage]) {
+pub(crate) fn write_plugins(doc: &mut DocumentMut, pages: &[RawPluginPage]) {
     let first_decor =
         doc.get("plugin").and_then(Item::as_array_of_tables).and_then(|a| a.get(0)).map(|t| t.decor().clone());
     if pages.is_empty() {
