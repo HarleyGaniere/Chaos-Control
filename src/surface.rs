@@ -9,7 +9,7 @@ use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 use std::fmt;
 use std::path::PathBuf;
-use std::time::SystemTime;
+use std::time::{Duration, Instant, SystemTime};
 
 use reaper_medium::{ControlSurface, GetTouchStateArgs, SetSurfacePanArgs, SetSurfaceVolumeArgs, TouchedParameterType};
 
@@ -19,10 +19,13 @@ use crate::mcu::{self, Button, Input, Led, RingMode, STRIP_CHARS, STRIPS, StripC
 use crate::midi_io::Ports;
 
 const CONFIG_FILE: &str = "chaos-control.toml";
-/// REAPER calls `run()` roughly this often per second.
-const TICKS_PER_SECOND: u64 = 30;
+/// All timing uses the clock, not the number of `run()` calls, because how often REAPER calls
+/// `run()` depends on its "control surface display update frequency" preference.
+const SECOND: Duration = Duration::from_secs(1);
 /// An encoder counts as "touched" (for touch automation) this long after its last turn.
-const ENCODER_TOUCH_TICKS: u64 = TICKS_PER_SECOND / 2;
+const ENCODER_TOUCH: Duration = Duration::from_millis(500);
+/// Rewind / fast forward repeat interval while held.
+const REPEAT: Duration = Duration::from_millis(100);
 const MASTER: usize = 8;
 
 pub struct Surface {
@@ -102,8 +105,10 @@ struct Inner {
     config_path: PathBuf,
     config_mtime: Option<SystemTime>,
     ports: Option<Ports>,
-    tick: u64,
-    next_connect_tick: u64,
+    now: Instant,
+    next_connect: Instant,
+    next_config_check: Instant,
+    next_repeat: Instant,
     bank: u32,
     mode: Mode,
     plugin: PluginState,
@@ -112,15 +117,15 @@ struct Inner {
     control: bool,
     alt: bool,
     touched: [bool; 9],
-    last_turn: [u64; STRIPS],
+    last_turn: [Option<Instant>; STRIPS],
     flip: bool,
     show_values: bool,
     zoom: bool,
     scrub: bool,
     time_format: TimeFormat,
     held: HashSet<Builtin>,
-    /// Temporary full-display message: (top row, bottom row, until tick).
-    flash: Option<(String, String, u64)>,
+    /// Temporary full-display message: (top row, bottom row, until).
+    flash: Option<(String, String, Instant)>,
     commands: HashMap<String, i32>,
     warned: HashSet<String>,
     sent: Sent,
@@ -135,8 +140,10 @@ impl Surface {
             config_path,
             config_mtime: None,
             ports: None,
-            tick: 0,
-            next_connect_tick: 0,
+            now: Instant::now(),
+            next_connect: Instant::now(),
+            next_config_check: Instant::now() + SECOND,
+            next_repeat: Instant::now(),
             bank: 0,
             mode: Mode::Pan,
             plugin: PluginState::default(),
@@ -145,7 +152,7 @@ impl Surface {
             control: false,
             alt: false,
             touched: [false; 9],
-            last_turn: [0; STRIPS],
+            last_turn: [None; STRIPS],
             flip: false,
             show_values: false,
             zoom: false,
@@ -275,7 +282,7 @@ impl Inner {
                     self.daw.console("config reloaded");
                     if midi_changed {
                         self.ports = None;
-                        self.next_connect_tick = self.tick;
+                        self.next_connect = self.now;
                     }
                 }
             }
@@ -300,7 +307,7 @@ impl Inner {
             }
             Err(e) => {
                 self.warn_once(e);
-                self.next_connect_tick = self.tick + 2 * TICKS_PER_SECOND;
+                self.next_connect = self.now + 2 * SECOND;
             }
         }
     }
@@ -311,7 +318,7 @@ impl Inner {
         {
             self.daw.console(&format!("MIDI output failed ({e}), reconnecting"));
             self.ports = None;
-            self.next_connect_tick = self.tick + TICKS_PER_SECOND;
+            self.next_connect = self.now + SECOND;
         }
     }
 
@@ -320,12 +327,13 @@ impl Inner {
     // ------------------------------------------------------------------
 
     fn run(&mut self) {
-        self.tick += 1;
-        if self.tick.is_multiple_of(TICKS_PER_SECOND) {
+        self.now = Instant::now();
+        if self.now >= self.next_config_check {
+            self.next_config_check = self.now + SECOND;
             self.check_config();
         }
         if self.ports.is_none() {
-            if self.tick >= self.next_connect_tick {
+            if self.now >= self.next_connect {
                 self.connect();
             }
             if self.ports.is_none() {
@@ -342,7 +350,7 @@ impl Inner {
                     Err(_) => {
                         self.daw.console("MIDI input closed, reconnecting");
                         self.ports = None;
-                        self.next_connect_tick = self.tick + TICKS_PER_SECOND;
+                        self.next_connect = self.now + SECOND;
                         return;
                     }
                 }
@@ -353,7 +361,8 @@ impl Inner {
         }
 
         // Rewind / fast forward repeat while held.
-        if self.tick.is_multiple_of(3) {
+        if !self.held.is_empty() && self.now >= self.next_repeat {
+            self.next_repeat = self.now + REPEAT;
             if self.held.contains(&Builtin::Rewind) {
                 self.daw.rewind();
             }
@@ -506,7 +515,7 @@ impl Inner {
         let track_name = self.daw.name(r.track);
         let top = short_fx_name(&r.fx_name);
         let bottom = format!("{} - FX {} - {} params", track_name, r.fx + 1, r.params.len());
-        self.flash = Some((top, bottom, self.tick + TICKS_PER_SECOND * 3 / 2));
+        self.flash = Some((top, bottom, self.now + SECOND * 3 / 2));
     }
 
     fn mode_target(&self, strip: usize) -> Target {
@@ -671,8 +680,7 @@ impl Inner {
             }
         }
         for strip in 0..STRIPS {
-            if self.tick.saturating_sub(self.last_turn[strip]) < ENCODER_TOUCH_TICKS
-                && self.last_turn[strip] != 0
+            if self.last_turn[strip].is_some_and(|t| self.now.duration_since(t) < ENCODER_TOUCH)
                 && matches(&self.encoder_target(strip))
             {
                 return true;
@@ -696,7 +704,7 @@ impl Inner {
             }
             Input::Encoder { strip, delta } => {
                 let strip = strip as usize;
-                self.last_turn[strip] = self.tick;
+                self.last_turn[strip] = Some(self.now);
                 let target = self.encoder_target(strip);
                 self.nudge(&target, delta);
             }
@@ -824,7 +832,7 @@ impl Inner {
                     return;
                 }
                 let Some(track) = self.daw.selected_tracks().first().copied() else {
-                    self.flash = Some(("Select a track first".into(), String::new(), self.tick + TICKS_PER_SECOND));
+                    self.flash = Some(("Select a track first".into(), String::new(), self.now + SECOND));
                     return;
                 };
                 match self.daw.fx_by_name(track, name, *insert) {
@@ -897,7 +905,7 @@ impl Inner {
                     self.plugin.page += 1;
                 }
                 let msg = format!("Page {} / {}", self.plugin.page + 1, pages.max(1));
-                self.flash = Some((String::new(), msg, self.tick + TICKS_PER_SECOND / 2));
+                self.flash = Some((String::new(), msg, self.now + SECOND / 2));
             }
             Builtin::ChannelLeft => self.bank = self.bank.saturating_sub(1),
             Builtin::ChannelRight => {
@@ -1019,7 +1027,7 @@ impl Inner {
             std::array::from_fn(|i| chars[i * STRIP_CHARS..(i + 1) * STRIP_CHARS].iter().collect())
         };
         if let Some((top, bottom, until)) = &self.flash {
-            if self.tick < *until {
+            if self.now < *until {
                 return [split(top), split(bottom)];
             }
             self.flash = None;
