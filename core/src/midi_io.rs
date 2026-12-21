@@ -25,9 +25,45 @@ impl fmt::Debug for Ports {
     }
 }
 
+/// MIDI client name Chaos Control uses (its own ports are left out of port lists).
+const CLIENT_NAME: &str = "Chaos Control";
+
+/// Port name without the ALSA client/port numbers Linux appends (e.g. `X-Touch:X-Touch MIDI 1 24:0`
+/// becomes `X-Touch:X-Touch MIDI 1`). Those numbers can change between boots, so names are
+/// stored and matched without them.
+pub fn stable_name(name: &str) -> String {
+    if let Some((head, tail)) = name.rsplit_once(' ')
+        && let Some((client, port)) = tail.split_once(':')
+        && !client.is_empty()
+        && !port.is_empty()
+        && client.chars().all(|c| c.is_ascii_digit())
+        && port.chars().all(|c| c.is_ascii_digit())
+    {
+        return head.to_string();
+    }
+    name.to_string()
+}
+
+fn is_own(name: &str) -> bool {
+    name.starts_with(CLIENT_NAME)
+}
+
+/// Names of the MIDI inputs and outputs currently available (stable names, own ports excluded).
+pub fn list_ports() -> (Vec<String>, Vec<String>) {
+    let inputs = MidiInput::new(CLIENT_NAME)
+        .map(|m| m.ports().iter().filter_map(|p| m.port_name(p).ok()).map(|n| stable_name(&n)).collect())
+        .unwrap_or_default();
+    let outputs = MidiOutput::new(CLIENT_NAME)
+        .map(|m| m.ports().iter().filter_map(|p| m.port_name(p).ok()).map(|n| stable_name(&n)).collect())
+        .unwrap_or_default();
+    let keep = |v: Vec<String>| v.into_iter().filter(|n| !is_own(n)).collect::<Vec<_>>();
+    (keep(inputs), keep(outputs))
+}
+
 /// Exact (case-insensitive) match first, then the first port containing the text.
+/// `names` must already be stable names.
 fn pick(names: &[String], wanted: &str) -> Option<usize> {
-    let wanted = wanted.to_lowercase();
+    let wanted = stable_name(wanted).to_lowercase();
     names
         .iter()
         .position(|n| n.to_lowercase() == wanted)
@@ -37,19 +73,24 @@ fn pick(names: &[String], wanted: &str) -> Option<usize> {
 
 impl Ports {
     pub fn open(input_name: &str, output_name: &str) -> Result<Ports, String> {
-        let mut midi_in = MidiInput::new("Chaos Control").map_err(|e| e.to_string())?;
+        let mut midi_in = MidiInput::new(CLIENT_NAME).map_err(|e| e.to_string())?;
         midi_in.ignore(Ignore::All);
-        let midi_out = MidiOutput::new("Chaos Control").map_err(|e| e.to_string())?;
+        let midi_out = MidiOutput::new(CLIENT_NAME).map_err(|e| e.to_string())?;
 
+        // Own ports get an empty name so they can never be picked.
+        let name_of = |n: String| if is_own(&n) { String::new() } else { stable_name(&n) };
         let in_ports = midi_in.ports();
-        let in_names: Vec<String> = in_ports.iter().map(|p| midi_in.port_name(p).unwrap_or_default()).collect();
+        let in_names: Vec<String> =
+            in_ports.iter().map(|p| name_of(midi_in.port_name(p).unwrap_or_default())).collect();
         let out_ports = midi_out.ports();
-        let out_names: Vec<String> = out_ports.iter().map(|p| midi_out.port_name(p).unwrap_or_default()).collect();
+        let out_names: Vec<String> =
+            out_ports.iter().map(|p| name_of(midi_out.port_name(p).unwrap_or_default())).collect();
+        let listed = |names: &[String]| names.iter().filter(|n| !n.is_empty()).cloned().collect::<Vec<_>>().join(", ");
 
         let in_idx = pick(&in_names, input_name)
-            .ok_or_else(|| format!("no MIDI input matching \"{input_name}\" (found: {})", in_names.join(", ")))?;
+            .ok_or_else(|| format!("no MIDI input matching \"{input_name}\" (found: {})", listed(&in_names)))?;
         let out_idx = pick(&out_names, output_name)
-            .ok_or_else(|| format!("no MIDI output matching \"{output_name}\" (found: {})", out_names.join(", ")))?;
+            .ok_or_else(|| format!("no MIDI output matching \"{output_name}\" (found: {})", listed(&out_names)))?;
 
         let (tx, rx) = mpsc::channel();
         let conn_in = midi_in
@@ -97,5 +138,15 @@ mod tests {
         assert_eq!(pick(&names, "X-Touch"), Some(1));
         assert_eq!(pick(&names, "x-touch-ext"), Some(0));
         assert_eq!(pick(&names, "nope"), None);
+    }
+
+    #[test]
+    fn alsa_numbers_are_ignored() {
+        use super::stable_name;
+        assert_eq!(stable_name("X-Touch:X-Touch MIDI 1 24:0"), "X-Touch:X-Touch MIDI 1");
+        assert_eq!(stable_name("X-Touch"), "X-Touch");
+        assert_eq!(stable_name("2- X-Touch 2"), "2- X-Touch 2");
+        let names = vec![stable_name("X-Touch:X-Touch MIDI 1 28:0")];
+        assert_eq!(pick(&names, "X-Touch:X-Touch MIDI 1 24:0"), Some(0));
     }
 }

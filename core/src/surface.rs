@@ -19,6 +19,7 @@ use crate::config::{Action, Builtin, CommandRef, Config, DEFAULT_CONFIG, ParamMo
 use crate::daw::{AutoMode, Daw, TouchKind, amp_to_db, db_to_amp};
 use crate::mcu::{self, Button, Input, Led, RingMode, STRIP_CHARS, STRIPS, StripColor};
 use crate::midi_io::Ports;
+use crate::plugin_cache::PluginCache;
 
 /// File name of the config file, in the folder the connector chooses.
 pub const CONFIG_FILE: &str = "chaos-control.toml";
@@ -137,6 +138,10 @@ struct Inner<D: Daw> {
     flash: Option<(String, String, Instant)>,
     /// Actions resolved so far (names are looked up once).
     commands: HashMap<CommandRef, D::Command>,
+    /// MIDI ports chosen outside the config file (REAPER: the Control/OSC/Web dialog).
+    port_override: (Option<String>, Option<String>),
+    plugin_cache: PluginCache,
+    plugin_cache_path: PathBuf,
     warned: HashSet<String>,
     sent: Sent,
 }
@@ -145,9 +150,13 @@ impl<D: Daw> Surface<D> {
     /// `config_path` is the full path of the config file; it is created from the bundled
     /// example if it doesn't exist.
     pub fn new(daw: D, config_path: PathBuf) -> Surface<D> {
+        let plugin_cache_path = PluginCache::path_for(&config_path);
         let mut inner = Inner {
             daw,
             config: Config::default(),
+            plugin_cache: PluginCache::load(&plugin_cache_path),
+            plugin_cache_path,
+            port_override: (None, None),
             config_path,
             config_mtime: None,
             ports: None,
@@ -177,6 +186,16 @@ impl<D: Daw> Surface<D> {
         };
         inner.load_config(true);
         Surface { inner: RefCell::new(inner) }
+    }
+
+    /// Use these MIDI ports instead of the ones in the config file's `[midi]` section.
+    /// `None` keeps the config file's choice for that direction.
+    pub fn set_ports(&self, input: Option<String>, output: Option<String>) {
+        if let Ok(mut inner) = self.inner.try_borrow_mut() {
+            inner.port_override = (input, output);
+            inner.ports = None;
+            inner.next_connect = Instant::now();
+        }
     }
 
     /// Process input and update the device. Call regularly (REAPER: from its `Run()` callback).
@@ -308,7 +327,9 @@ impl<D: Daw> Inner<D> {
     }
 
     fn connect(&mut self) {
-        match Ports::open(&self.config.midi.input, &self.config.midi.output) {
+        let input = self.port_override.0.clone().unwrap_or_else(|| self.config.midi.input.clone());
+        let output = self.port_override.1.clone().unwrap_or_else(|| self.config.midi.output.clone());
+        match Ports::open(&input, &output) {
             Ok(ports) => {
                 self.daw.log(&format!("connected (in: {}, out: {})", ports.names.0, ports.names.1));
                 self.ports = Some(ports);
@@ -512,6 +533,13 @@ impl<D: Daw> Inner<D> {
         }
         for m in missing {
             self.warn_once(format!("plugin page for \"{fx_name}\": no parameter matches {m}"));
+        }
+        let all_params: Vec<String> =
+            (0..self.daw.param_count(track, fx)).map(|p| self.daw.param_name(track, fx, p)).collect();
+        if self.plugin_cache.record(&fx_name, all_params)
+            && let Err(e) = self.plugin_cache.save(&self.plugin_cache_path)
+        {
+            self.warn_once(format!("could not write {}: {e}", self.plugin_cache_path.display()));
         }
         Resolved { track, fx, fx_name, page, params }
     }
@@ -1431,6 +1459,9 @@ mod tests {
         press(&mut s, Button::Plugin);
         s.update_plugin();
         assert_eq!(s.mode, Mode::Plugin);
+        // Its parameter names are remembered for the editor.
+        let cache = PluginCache::load(&s.plugin_cache_path);
+        assert_eq!(cache.plugins["VST: ReaComp (Cockos)"], vec!["Thresh", "Ratio", "Bypass"]);
 
         s.handle(Input::Encoder { strip: 0, delta: 10 });
         s.handle(Input::Button { button: Button::VPotPush(1), pressed: true });

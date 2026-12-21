@@ -8,6 +8,7 @@ pub mod mcu;
 pub mod midi_io;
 #[cfg(test)]
 mod mock;
+pub mod plugin_cache;
 pub mod surface;
 
 pub use daw::{AutoMode, Daw, PlayState, TouchKind};

@@ -38,14 +38,10 @@ impl ReaperDaw {
         Self { r }
     }
 
+    #[allow(dead_code)]
     pub fn resource_path(&self) -> String {
         let p = self.r.GetResourcePath();
         if p.is_null() { String::new() } else { unsafe { CStr::from_ptr(p) }.to_string_lossy().into_owned() }
-    }
-
-    /// Registers a function REAPER calls once while shutting down.
-    pub fn register_atexit(&self, f: extern "C" fn()) {
-        unsafe { self.r.plugin_register(c"atexit".as_ptr(), f as *mut c_void) };
     }
 
     /// Track by REAPER's 1-based track number, 0 = master.
