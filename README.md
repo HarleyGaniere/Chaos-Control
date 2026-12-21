@@ -91,6 +91,10 @@ In the Plugin pages tab:
 - **Load preset…** adds a preset's page, replacing a page with the same name. "Load all FabFilter presets" loads a whole subfolder.
 - **Save page as preset** writes the selected page to the folder.
 
+The bundled presets update themselves. Each time the editor starts, it copies in new bundled presets and replaces older bundled copies you haven't changed. It never overwrites a preset you edited or saved yourself, and it doesn't bring back one you deleted. **Update bundled presets** in Settings does the same on demand.
+
+Loaded pages live in `chaos-control.toml`, so deleting a preset file doesn't remove its page. When a page has the same name as a bundled preset but differs from it, the page shows **Use latest preset**, which replaces the page with the current bundled version.
+
 The bundled presets use Shift for a second layer:
 
 - **Pro-Q 3:** F1–F8 switch bands 1–8 on and off; Shift+F1–F8 add a band (press again to remove it).

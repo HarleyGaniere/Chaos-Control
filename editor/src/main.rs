@@ -7,6 +7,7 @@
 mod actions;
 mod doc;
 mod layout;
+mod preset_history;
 mod presets;
 mod settings;
 mod theme;
@@ -97,6 +98,10 @@ struct Editor {
     page: usize,
     page_button: Option<&'static str>,
     page_layer: Layer,
+    /// Bundled presets updated in this session, by page name.
+    updated_presets: Vec<String>,
+    /// The bundled preset pages, to offer their latest version.
+    bundled_pages: Vec<RawPluginPage>,
     disk_mtime: Option<SystemTime>,
     changed_on_disk: bool,
     next_disk_check: Instant,
@@ -143,12 +148,14 @@ impl Editor {
             page: 0,
             page_button: None,
             page_layer: Layer::Normal,
+            updated_presets: Vec::new(),
+            bundled_pages: presets::bundled_pages(),
             disk_mtime: None,
             changed_on_disk: false,
             next_disk_check: Instant::now(),
         };
         editor.reload();
-        editor.refresh_presets();
+        editor.sync_presets(false);
         editor
     }
 
@@ -158,6 +165,24 @@ impl Editor {
 
     fn refresh_presets(&mut self) {
         self.presets = presets::list(&self.presets_dir());
+    }
+
+    /// Bring the bundled presets in the folder up to date and say what changed.
+    fn sync_presets(&mut self, created: bool) {
+        let dir = self.presets_dir();
+        let result = if created { presets::create(&dir) } else { presets::sync(&dir) };
+        match result {
+            Ok(report) => {
+                if let Some(summary) = report.summary() {
+                    self.status = summary;
+                } else if created {
+                    self.status = "The presets are up to date.".into();
+                }
+                self.updated_presets.extend(report.updated);
+            }
+            Err(e) => self.status = e,
+        }
+        self.refresh_presets();
     }
 
     fn save_settings(&mut self) {
@@ -728,6 +753,28 @@ impl Editor {
                         remove = true;
                     }
                 });
+                let bundled = self.bundled_pages.iter().find(|b| b.name.trim().eq_ignore_ascii_case(page.name.trim()));
+                if let Some(bundled) = bundled
+                    && doc::page_value(bundled) != doc::page_value(page)
+                {
+                    let updated = self.updated_presets.iter().any(|n| n.eq_ignore_ascii_case(page.name.trim()));
+                    ui.horizontal(|ui| {
+                        let text = if updated {
+                            "The bundled preset for this plugin was updated. This page still has the old version."
+                        } else {
+                            "This page differs from the bundled preset for this plugin."
+                        };
+                        let color = if updated { ui.visuals().warn_fg_color } else { ui.visuals().weak_text_color() };
+                        ui.colored_label(color, text);
+                        let button = ui.button("Use latest preset").on_hover_text(
+                            "Replaces this page with the bundled preset, including its Shift buttons. \
+                             Your changes to this page are lost.",
+                        );
+                        if button.clicked() {
+                            *page = bundled.clone();
+                        }
+                    });
+                }
                 let missing = params.as_deref().map_or(0, |names| {
                     let encoders = page.encoders.iter().map(widgets::encoder_param);
                     let buttons = page.buttons.values().chain(page.shift_buttons.values()).filter_map(|b| b.param.as_ref());
@@ -840,13 +887,7 @@ impl Editor {
         });
 
         match preset_cmd {
-            Some(PresetCmd::Create) => {
-                match presets::create(&presets_dir) {
-                    Ok(n) => self.status = format!("Created the presets folder with {n} presets."),
-                    Err(e) => self.status = e,
-                }
-                self.refresh_presets();
-            }
+            Some(PresetCmd::Create) => self.sync_presets(true),
             Some(PresetCmd::Load(path)) => self.load_preset(&path),
             Some(PresetCmd::LoadAll(folder)) => {
                 let paths: Vec<PathBuf> =
@@ -1093,17 +1134,15 @@ impl Editor {
                 }
             });
             ui.horizontal(|ui| {
-                let label = if dir.is_dir() { "Add missing bundled presets" } else { "Create folder" };
+                let label = if dir.is_dir() { "Update bundled presets" } else { "Create folder" };
                 if ui
                     .button(label)
-                    .on_hover_text("Creates the folder and copies in the bundled presets that aren't there yet.")
+                    .on_hover_text(
+                        "Creates the folder if needed, adds new bundled presets and updates ones you haven't edited.",
+                    )
                     .clicked()
                 {
-                    match presets::create(&dir) {
-                        Ok(n) => self.status = format!("{n} bundled presets added to {}.", dir.display()),
-                        Err(e) => self.status = e,
-                    }
-                    self.refresh_presets();
+                    self.sync_presets(true);
                 }
                 if ui.add_enabled(dir.is_dir(), egui::Button::new("Open folder")).clicked() {
                     presets::open_folder(&dir);
@@ -1131,7 +1170,7 @@ impl Editor {
         if self.settings != before {
             self.save_settings();
             if self.settings.presets_folder != before.presets_folder {
-                self.refresh_presets();
+                self.sync_presets(false);
             }
         }
     }

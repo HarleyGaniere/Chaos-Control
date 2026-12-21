@@ -114,6 +114,11 @@ impl ConfigFile {
     }
 }
 
+/// A page as it would be written, for comparing pages.
+pub fn page_value(page: &RawPluginPage) -> toml::Value {
+    value(page)
+}
+
 fn value<T: serde::Serialize + ?Sized>(v: &T) -> toml::Value {
     toml::Value::try_from(v).unwrap_or_else(|_| toml::Value::Table(Default::default()))
 }
