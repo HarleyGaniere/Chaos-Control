@@ -99,7 +99,6 @@ struct Editor {
     page_button: Option<&'static str>,
     page_layer: Layer,
     /// Bundled presets updated in this session, by page name.
-    updated_presets: Vec<String>,
     /// The bundled preset pages, to offer their latest version.
     bundled_pages: Vec<RawPluginPage>,
     disk_mtime: Option<SystemTime>,
@@ -148,7 +147,6 @@ impl Editor {
             page: 0,
             page_button: None,
             page_layer: Layer::Normal,
-            updated_presets: Vec::new(),
             bundled_pages: presets::bundled_pages(),
             disk_mtime: None,
             changed_on_disk: false,
@@ -178,7 +176,6 @@ impl Editor {
                 } else if created {
                     self.status = "The presets are up to date.".into();
                 }
-                self.updated_presets.extend(report.updated);
             }
             Err(e) => self.status = e,
         }
@@ -656,19 +653,45 @@ impl Editor {
                     if self.presets.is_empty() {
                         ui.label("No presets in the folder yet.");
                     }
+                    let user = presets::USER_FOLDER;
+                    if self.presets.iter().any(|p| p.folder == user) {
+                        ui.label(RichText::new(user).strong());
+                        for p in self.presets.iter().filter(|p| p.folder == user) {
+                            if ui.button(&p.name).clicked() {
+                                preset_cmd = Some(PresetCmd::Load(p.path.clone()));
+                                ui.close();
+                            }
+                        }
+                        ui.separator();
+                    }
                     for p in self.presets.iter().filter(|p| p.folder.is_empty()) {
                         if ui.button(&p.name).clicked() {
                             preset_cmd = Some(PresetCmd::Load(p.path.clone()));
                             ui.close();
                         }
                     }
-                    let mut folders: Vec<&str> =
-                        self.presets.iter().map(|p| p.folder.as_str()).filter(|f| !f.is_empty()).collect();
+                    let mut folders: Vec<&str> = self
+                        .presets
+                        .iter()
+                        .map(|p| p.folder.as_str())
+                        .filter(|f| !f.is_empty() && *f != user)
+                        .collect();
                     folders.dedup();
                     for folder in folders {
                         ui.menu_button(folder, |ui| {
                             for p in self.presets.iter().filter(|p| p.folder == folder) {
-                                if ui.button(&p.name).clicked() {
+                                let mine = presets::user_has(&self.presets, &p.name);
+                                let text = if mine { format!("{} (bundled)", p.name) } else { p.name.clone() };
+                                let button = ui.button(text);
+                                let button = if mine {
+                                    button.on_hover_text(format!(
+                                        "You have your own {} in {user}. \"Load all\" uses yours.",
+                                        p.name
+                                    ))
+                                } else {
+                                    button
+                                };
+                                if button.clicked() {
                                     preset_cmd = Some(PresetCmd::Load(p.path.clone()));
                                     ui.close();
                                 }
@@ -683,7 +706,12 @@ impl Editor {
                 });
                 let can_save = !model.plugins.is_empty();
                 let save = ui.add_enabled(can_save, egui::Button::new("Save page as preset"));
-                if save.on_hover_text("Saves the selected page into the presets folder.").clicked() {
+                let tip = format!(
+                    "Saves the selected page into \"{}\" in the presets folder. Your presets take priority \
+                     over bundled ones and are never replaced by updates.",
+                    presets::USER_FOLDER
+                );
+                if save.on_hover_text(tip).clicked() {
                     preset_cmd = Some(PresetCmd::Save);
                 }
                 if ui.button("Open presets folder").clicked() {
@@ -754,22 +782,22 @@ impl Editor {
                         remove = true;
                     }
                 });
+                // Only pages that are an unchanged older bundled preset get the update offer:
+                // customized pages, and plugins with a preset in My presets, are left alone.
                 let bundled = self.bundled_pages.iter().find(|b| b.name.trim().eq_ignore_ascii_case(page.name.trim()));
                 if let Some(bundled) = bundled
                     && doc::page_value(bundled) != doc::page_value(page)
+                    && !presets::user_has(&self.presets, &page.name)
+                    && presets::is_bundled_version(page)
                 {
-                    let updated = self.updated_presets.iter().any(|n| n.eq_ignore_ascii_case(page.name.trim()));
                     ui.horizontal(|ui| {
-                        let text = if updated {
-                            "The bundled preset for this plugin was updated. This page still has the old version."
-                        } else {
-                            "This page differs from the bundled preset for this plugin."
-                        };
-                        let color = if updated { ui.visuals().warn_fg_color } else { ui.visuals().weak_text_color() };
-                        ui.colored_label(color, text);
+                        ui.colored_label(
+                            ui.visuals().warn_fg_color,
+                            "A newer version of the bundled preset for this plugin is available.",
+                        );
                         let button = ui.button("Use latest preset").on_hover_text(
-                            "Replaces this page with the bundled preset, including its Shift buttons. \
-                             Your changes to this page are lost.",
+                            "Replaces this page with the latest bundled preset. You haven't changed this page, \
+                             so nothing of yours is lost.",
                         );
                         if button.clicked() {
                             *page = bundled.clone();
@@ -912,12 +940,33 @@ impl Editor {
             Some(PresetCmd::Create) => self.sync_presets(true),
             Some(PresetCmd::Load(path)) => self.load_preset(&path),
             Some(PresetCmd::LoadAll(folder)) => {
-                let paths: Vec<PathBuf> =
-                    self.presets.iter().filter(|p| p.folder == folder).map(|p| p.path.clone()).collect();
+                // Your own version of a preset wins over the bundled one.
+                let mut own = 0;
+                let paths: Vec<PathBuf> = self
+                    .presets
+                    .iter()
+                    .filter(|p| p.folder == folder)
+                    .map(|p| {
+                        let user = self
+                            .presets
+                            .iter()
+                            .find(|u| u.folder == presets::USER_FOLDER && u.name.eq_ignore_ascii_case(&p.name));
+                        own += usize::from(user.is_some());
+                        user.unwrap_or(p).path.clone()
+                    })
+                    .collect();
                 for path in &paths {
                     self.load_preset(path);
                 }
-                self.status = format!("Loaded {} {folder} presets.", paths.len());
+                self.status = if own > 0 {
+                    format!(
+                        "Loaded {} {folder} presets ({own} of them your own from {}).",
+                        paths.len(),
+                        presets::USER_FOLDER
+                    )
+                } else {
+                    format!("Loaded {} {folder} presets.", paths.len())
+                };
             }
             Some(PresetCmd::Save) => {
                 let page = self.model.as_ref().and_then(|m| m.plugins.get(self.page)).cloned();
@@ -1218,7 +1267,8 @@ impl Editor {
             });
             ui.label(
                 RichText::new(format!(
-                    "{} presets found. Each .toml file holds one [[plugin]] page; subfolders group them.",
+                    "{} presets found. Each .toml file holds one [[plugin]] page; subfolders group them. \
+                     Presets you save go to \"My presets\", which updates never touch.",
                     self.presets.len()
                 ))
                 .weak()
@@ -1234,6 +1284,41 @@ impl Editor {
                  the \"Chaos Control: Open editor\" action) to load REAPER's full action list."
                     .to_string()
             });
+
+            ui.add_space(14.0);
+            ui.label(RichText::new("Messages from REAPER").strong());
+            let log_path = chaos_core::log_file::path_for(&self.path);
+            ui.label(
+                RichText::new(
+                    "Connections, config problems and other messages. They're written to a log file instead of \
+                     REAPER's console, so no window pops up.",
+                )
+                .weak()
+                .small(),
+            );
+            ui.horizontal(|ui| {
+                if ui.button("Refresh").clicked() {
+                    // Read again below.
+                }
+                if ui.button("Open log file").on_hover_text(log_path.display().to_string()).clicked() {
+                    presets::open_folder(&log_path);
+                }
+            });
+            let lines = chaos_core::log_file::tail(&log_path, 40);
+            if lines.is_empty() {
+                ui.label(RichText::new("No messages yet.").weak());
+            } else {
+                egui::Frame::group(ui.style()).show(ui, |ui| {
+                    egui::ScrollArea::vertical().id_salt("log").max_height(220.0).stick_to_bottom(true).show(
+                        ui,
+                        |ui| {
+                            for line in &lines {
+                                ui.label(RichText::new(line).monospace().small());
+                            }
+                        },
+                    );
+                });
+            }
         });
         if self.settings != before {
             self.save_settings();

@@ -38,7 +38,6 @@ impl ReaperDaw {
         Self { r }
     }
 
-    #[allow(dead_code)]
     pub fn resource_path(&self) -> String {
         let p = self.r.GetResourcePath();
         if p.is_null() { String::new() } else { unsafe { CStr::from_ptr(p) }.to_string_lossy().into_owned() }
@@ -58,9 +57,11 @@ impl Daw for ReaperDaw {
     type Track = Track;
     type Command = i32;
 
+    /// Messages go to chaos-control.log next to the config (the editor shows them), not to
+    /// REAPER's console, which pops up a window.
     fn log(&self, msg: &str) {
-        let msg = CString::new(format!("Chaos Control: {msg}\n").replace('\0', " ")).unwrap_or_default();
-        unsafe { self.r.ShowConsoleMsg(msg.as_ptr()) }
+        let config = std::path::Path::new(&self.resource_path()).join(chaos_core::CONFIG_FILE);
+        chaos_core::log_file::append(&chaos_core::log_file::path_for(&config), msg);
     }
 
     // ----- Tracks -----

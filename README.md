@@ -8,7 +8,7 @@ What it does:
 - **Scribble strip colors.** Each strip takes the nearest of the X-Touch's 8 colors to its track color. You can tune the matching, set colors per track name, and pick colors for plugin and send modes.
 - **Correct button map.** The defaults follow the labels printed on the X-Touch (see the table below). You can rebind any button.
 - **Your own bindings.** A button can run any REAPER action (including SWS and ReaScript actions), open or close a named plugin, or switch a plugin parameter. Each plugin can have its own page of encoders and buttons.
-- **Editor window.** Set up buttons, plugin pages and colors in a window, opened from REAPER. Settings are saved to a text file that the surface reloads straight away. Typos in hand edits are reported in the REAPER console and don't stop the surface.
+- **Editor window.** Set up buttons, plugin pages and colors in a window, opened from REAPER. Settings are saved to a text file that the surface reloads straight away. Typos in hand edits are reported in the editor's Settings tab and don't stop the surface.
 - **Added like any other surface** in Preferences > Control/OSC/Web, with its own MIDI port settings.
 - **Reconnects automatically** when the X-Touch is unplugged or switched off.
 
@@ -59,7 +59,7 @@ The extension's file name must start with `reaper_`. REAPER skips extension file
 
 On Windows the settings dialog isn't built yet: the ports come from `chaos-control.toml` (editor, General tab).
 
-The console (View > ReaScript console output) shows `Chaos Control: connected (...)` when it finds the X-Touch. On first start the extension creates `chaos-control.toml` in the REAPER resource folder.
+Chaos Control writes its messages to `chaos-control.log` in the REAPER resource folder, not REAPER's console, so no window pops up. The editor's Settings tab shows the latest ones, including `connected (...)` when it finds the X-Touch. On first start the extension creates `chaos-control.toml` in the REAPER resource folder.
 
 ### Smoother faders and automation
 
@@ -89,11 +89,14 @@ In the Plugin pages tab:
 
 - **Create presets folder** creates it and copies in the bundled presets.
 - **Load preset…** adds a preset's page, replacing a page with the same name. "Load all FabFilter presets" loads a whole subfolder.
-- **Save page as preset** writes the selected page to the folder.
+- **Save page as preset** writes the selected page to **My presets** inside the presets folder.
 
-The bundled presets update themselves. Each time the editor starts, it copies in new bundled presets and replaces older bundled copies you haven't changed. It never overwrites a preset you edited or saved yourself, and it doesn't bring back one you deleted. **Update bundled presets** in Settings does the same on demand.
+Your presets and the bundled ones are kept apart:
 
-Loaded pages live in `chaos-control.toml`, so deleting a preset file doesn't remove its page. When a page has the same name as a bundled preset but differs from it, the page shows **Use latest preset**, which replaces the page with the current bundled version.
+- **My presets** holds the presets you save. Updates never touch it. Your preset for a plugin takes priority over the bundled one: **Load all** uses yours, and the bundled one is marked "(bundled)" in the menu.
+- **The bundled folders** (such as `FabFilter`) update themselves. Each time the editor starts, it copies in new bundled presets and replaces older copies. If you edited a bundled file by hand, your version is moved into My presets first, so nothing is lost. Presets saved at the top of the folder by earlier versions are moved into My presets too. A bundled preset you delete stays deleted. **Update bundled presets** in Settings does the same on demand.
+
+Loaded pages live in `chaos-control.toml`, so deleting a preset file doesn't remove its page. A page that is still an unchanged older version of a bundled preset shows **Use latest preset**, which brings it up to date. Pages you changed, and plugins with a preset in My presets, don't show it.
 
 The bundled presets use Shift for a second layer:
 
@@ -201,9 +204,9 @@ The bundled presets use this: frequencies on Pro-Q 3, Volcano 3, Simplon, Micro,
 ## Troubleshooting
 
 - **Chaos Control isn't in the Control/OSC/Web list.** The extension didn't load. Check that the file in `UserPlugins` is named `reaper_chaos_control` with the right extension, and restart REAPER.
-- **Nothing happens.** Open the console (View > ReaScript console output) and look for `Chaos Control:` messages. They list the MIDI ports that were found. Pick the ports in the surface's settings, or set them in the editor's General tab.
+- **Nothing happens.** Look at the messages in the editor's Settings tab (or `chaos-control.log` in the REAPER resource folder). They list the MIDI ports that were found. Pick the ports in the surface's settings, or set them in the editor's General tab.
 - **"cannot open MIDI input".** The port is still enabled in REAPER's MIDI preferences, or another program (such as DrivenbyMoss) is using it.
-- **An action button does nothing.** The console names the action it couldn't find. Copy the action ID from REAPER's Action List (right-click > Copy selected action command ID).
+- **An action button does nothing.** The messages in the editor's Settings tab name the action it couldn't find. Copy the action ID from REAPER's Action List (right-click > Copy selected action command ID).
 
 ## Project layout
 

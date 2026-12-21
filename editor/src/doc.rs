@@ -293,6 +293,23 @@ mod tests {
     }
 
     #[test]
+    fn bundled_pages_stay_recognized_after_saving_to_the_config() {
+        let mut file = load(DEFAULT_CONFIG);
+        let mut model = file.saved.clone();
+        model.plugins = crate::presets::bundled_pages();
+        let text = file.render(&model);
+        let raw: RawConfig = toml::from_str(&text).unwrap();
+        assert_eq!(raw.plugin.len(), crate::presets::BUNDLED.len());
+        for page in &raw.plugin {
+            assert!(crate::presets::is_bundled_version(page), "{}", page.name);
+            let mut edited = page.clone();
+            edited.color = None;
+            edited.encoders.pop();
+            assert!(!crate::presets::is_bundled_version(&edited), "{}", page.name);
+        }
+    }
+
+    #[test]
     fn unchanged_model_keeps_file_byte_for_byte() {
         let mut file = load(DEFAULT_CONFIG);
         let model = file.saved.clone();

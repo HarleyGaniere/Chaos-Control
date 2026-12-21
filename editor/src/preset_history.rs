@@ -28,3 +28,34 @@ pub const OLD_VERSIONS: &[(&str, u64)] = &[
     ("FabFilter/Twin 3.toml", 0xdeab10c0fa0e273b),
     ("FabFilter/Volcano 3.toml", 0xf8b4b3c4016ececf),
 ];
+
+/// Page fingerprints (`presets::page_fingerprint`) of earlier versions of the bundled presets, so
+/// a page loaded from an old version shows "Use latest preset" while a customized page doesn't.
+/// Add the current versions here whenever a bundled preset changes (see the ignored test
+/// `print_page_fingerprints`).
+pub const OLD_PAGES: &[(&str, u64)] = &[
+    ("Micro", 0xc84c0e43378bbac2),
+    ("Micro", 0xd7d5270bdf1318fc),
+    ("One", 0x4b74690dc9825568),
+    ("Pro-C 2", 0x2d10f307da08d7e1),
+    ("Pro-C 2", 0xf14a05669bef5acd),
+    ("Pro-DS", 0xc07a9d77bc2461b3),
+    ("Pro-G", 0xbbb436f77474b849),
+    ("Pro-G", 0xbd958bf6a3af18d5),
+    ("Pro-L 2", 0x0babc7480b798b08),
+    ("Pro-L 2", 0xfe2c9632ba0a5a16),
+    ("Pro-MB", 0xdf45440e1fb6104a),
+    ("Pro-MB", 0xe0aaff2b17402828),
+    ("Pro-Q 3", 0x38c1b2854b4c6402),
+    ("Pro-Q 3", 0xdb79b16235bad5d3),
+    ("Pro-R 2", 0xdb8a2992a987f75f),
+    ("Pro-R", 0x93cc3e86c6cf56ef),
+    ("Saturn 2", 0x7a371a8a217b0521),
+    ("Simplon", 0x25825dde7bb00c18),
+    ("Simplon", 0x324c234aa9c13d56),
+    ("Timeless 3", 0x47bc4d2de6f8954c),
+    ("Timeless 3", 0xd881b18d05c6d492),
+    ("Twin 3", 0x6111eb647806aa20),
+    ("Volcano 3", 0x9022dda162cef2fe),
+    ("Volcano 3", 0xa4c7598aaf7a1e60),
+];

@@ -27,6 +27,10 @@ pub const BUNDLED: &[(&str, &str)] = &[
 
 pub const DEFAULT_FOLDER: &str = "chaos-control-presets";
 
+/// Subfolder for presets the user saves. Bundled presets never go here, and these take priority
+/// over bundled presets with the same name.
+pub const USER_FOLDER: &str = "My presets";
+
 pub fn default_dir(config_path: &Path) -> PathBuf {
     config_path.with_file_name(DEFAULT_FOLDER)
 }
@@ -57,8 +61,9 @@ pub struct SyncReport {
     pub added: Vec<String>,
     /// Untouched copies replaced by a newer version.
     pub updated: Vec<String>,
-    /// Bundled presets with a newer version that were left alone because they were edited.
-    pub kept: Vec<String>,
+    /// The user's own presets moved into "My presets": edited copies of bundled presets (the
+    /// bundled one is then brought up to date) and presets saved at the top of the folder.
+    pub moved: Vec<String>,
 }
 
 impl SyncReport {
@@ -70,8 +75,8 @@ impl SyncReport {
         if !self.added.is_empty() {
             parts.push(format!("New presets: {}.", self.added.join(", ")));
         }
-        if !self.kept.is_empty() {
-            parts.push(format!("Kept your edited presets: {} (newer versions not applied).", self.kept.join(", ")));
+        if !self.moved.is_empty() {
+            parts.push(format!("Moved your own presets to \"{USER_FOLDER}\": {}.", self.moved.join(", ")));
         }
         (!parts.is_empty()).then(|| parts.join(" "))
     }
@@ -81,13 +86,47 @@ fn preset_name(file: &str) -> String {
     file.rsplit('/').next().unwrap_or(file).trim_end_matches(".toml").to_string()
 }
 
-/// Bring the bundled presets in an existing folder up to date: add new ones, replace copies
-/// that weren't edited, and leave alone presets that were edited, saved by the user, or
-/// deleted on purpose. Does nothing if the folder doesn't exist.
+/// A path in `dir` for `stem` that isn't taken yet: "Pro-Q 3.toml", else "Pro-Q 3 (2).toml", ...
+fn free_path(dir: &Path, stem: &str) -> PathBuf {
+    let mut path = dir.join(format!("{stem}.toml"));
+    let mut n = 2;
+    while path.exists() {
+        path = dir.join(format!("{stem} ({n}).toml"));
+        n += 1;
+    }
+    path
+}
+
+/// Move a preset file into the user's folder without replacing anything there.
+fn move_to_user(dir: &Path, from: &Path) -> Result<(), String> {
+    let user = dir.join(USER_FOLDER);
+    std::fs::create_dir_all(&user).map_err(|e| format!("Could not create {}: {e}", user.display()))?;
+    let stem = from.file_stem().unwrap_or_default().to_string_lossy().into_owned();
+    let to = free_path(&user, &stem);
+    std::fs::rename(from, &to)
+        .or_else(|_| std::fs::copy(from, &to).and_then(|_| std::fs::remove_file(from)))
+        .map_err(|e| format!("Could not move {} to {}: {e}", from.display(), to.display()))
+}
+
+/// Bring the bundled presets in an existing folder up to date: add new ones and replace copies
+/// that weren't edited. The user's own presets end up in "My presets" and are never replaced:
+/// edited copies of bundled presets are moved there first, and so are presets saved at the top
+/// of the folder by earlier versions. Bundled presets deleted on purpose stay deleted. Does
+/// nothing if the folder doesn't exist.
 pub fn sync(dir: &Path) -> Result<SyncReport, String> {
     let mut report = SyncReport::default();
     if !dir.is_dir() {
         return Ok(report);
+    }
+    // Presets saved at the top of the folder (before "My presets" existed).
+    let top: Vec<PathBuf> =
+        std::fs::read_dir(dir).map(|entries| entries.flatten().map(|e| e.path()).collect()).unwrap_or_default();
+    for path in top {
+        let hidden = path.file_name().is_some_and(|n| n.to_string_lossy().starts_with('.'));
+        if !hidden && path.is_file() && path.extension().is_some_and(|e| e == "toml") {
+            move_to_user(dir, &path)?;
+            report.moved.push(path.file_stem().unwrap_or_default().to_string_lossy().into_owned());
+        }
     }
     let manifest_path = dir.join(MANIFEST);
     let mut manifest: std::collections::BTreeMap<String, String> =
@@ -123,8 +162,10 @@ pub fn sync(dir: &Path) -> Result<SyncReport, String> {
                     write(&path)?;
                     report.updated.push(preset_name(name));
                 } else {
-                    report.kept.push(preset_name(name));
-                    continue;
+                    // Edited: keep the user's version in their own folder, then update.
+                    move_to_user(dir, &path)?;
+                    write(&path)?;
+                    report.moved.push(preset_name(name));
                 }
             }
         }
@@ -201,8 +242,9 @@ pub fn file_name(page_name: &str) -> String {
     format!("{}.toml", if clean.is_empty() { "Untitled" } else { &clean })
 }
 
-/// Save one page as a preset in `dir`. Returns the file written.
+/// Save one page as a preset in the user's folder inside `dir`. Returns the file written.
 pub fn save(dir: &Path, page: &RawPluginPage) -> Result<PathBuf, String> {
+    let dir = &dir.join(USER_FOLDER);
     std::fs::create_dir_all(dir).map_err(|e| format!("Could not create {}: {e}", dir.display()))?;
     let mut doc = toml_edit::DocumentMut::new();
     crate::doc::write_plugins(&mut doc, std::slice::from_ref(page));
@@ -212,7 +254,53 @@ pub fn save(dir: &Path, page: &RawPluginPage) -> Result<PathBuf, String> {
     Ok(path)
 }
 
-/// Open a folder in the desktop's file manager.
+/// Whether the user has their own preset for a page with this name.
+pub fn user_has(presets: &[PresetFile], page_name: &str) -> bool {
+    let stem = file_name(page_name);
+    let stem = stem.trim_end_matches(".toml");
+    presets.iter().any(|p| p.folder == USER_FOLDER && p.name.eq_ignore_ascii_case(stem))
+}
+
+/// A fingerprint of a page's contents, the same however it was written.
+pub fn page_fingerprint(page: &RawPluginPage) -> u64 {
+    fn canonical(v: &toml::Value, out: &mut String) {
+        match v {
+            toml::Value::Table(t) => {
+                let mut entries: Vec<_> = t.iter().collect();
+                entries.sort_by(|a, b| a.0.cmp(b.0));
+                out.push('{');
+                for (k, v) in entries {
+                    out.push_str(&format!("{k:?}="));
+                    canonical(v, out);
+                    out.push(',');
+                }
+                out.push('}');
+            }
+            toml::Value::Array(a) => {
+                out.push('[');
+                for v in a {
+                    canonical(v, out);
+                    out.push(',');
+                }
+                out.push(']');
+            }
+            other => out.push_str(&other.to_string()),
+        }
+    }
+    let mut text = String::new();
+    canonical(&crate::doc::page_value(page), &mut text);
+    fingerprint(text.as_bytes())
+}
+
+/// Whether a page is exactly one of the bundled presets, the current or an earlier version (so
+/// not customized).
+pub fn is_bundled_version(page: &RawPluginPage) -> bool {
+    let fp = page_fingerprint(page);
+    crate::preset_history::OLD_PAGES.iter().any(|(_, h)| *h == fp)
+        || bundled_pages().iter().any(|b| page_fingerprint(b) == fp)
+}
+
+/// Open a folder (or file) with the desktop's default program.
 pub fn open_folder(dir: &Path) {
     let program = if cfg!(windows) {
         "explorer"
@@ -258,11 +346,18 @@ mod tests {
         assert!(listed.iter().all(|p| p.folder == "FabFilter"));
 
         let mut page = load(&listed[0].path).unwrap().remove(0);
+        assert!(is_bundled_version(&page));
         page.name = "My: Plugin".into();
+        assert!(!is_bundled_version(&page));
         let path = save(&dir, &page).unwrap();
-        assert!(path.ends_with("My- Plugin.toml"));
+        assert!(path.ends_with("My presets/My- Plugin.toml"));
         assert_eq!(load(&path).unwrap()[0].name, "My: Plugin");
-        assert_eq!(list(&dir).len(), BUNDLED.len() + 1);
+        let listed = list(&dir);
+        assert_eq!(listed.len(), BUNDLED.len() + 1);
+        assert!(user_has(&listed, "My: Plugin"));
+        assert!(!user_has(&listed, "Pro-Q 3"));
+        // Saving never touches the bundled copies, so the next sync has nothing to do.
+        assert_eq!(sync(&dir).unwrap(), SyncReport::default());
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
@@ -280,11 +375,23 @@ mod tests {
         std::fs::write(dir.join("Mine.toml"), "saved by the user").unwrap();
 
         let report = sync(&dir).unwrap();
-        // Unknown old text counts as edited; only real old versions are replaced.
-        assert!(report.kept.contains(&"Pro-Q 3".to_string()));
-        assert!(report.kept.contains(&"Pro-C 2".to_string()));
+        // Unknown old text counts as edited: it moves to My presets and the bundled one is written.
+        assert!(report.moved.contains(&"Pro-Q 3".to_string()));
+        assert!(report.moved.contains(&"Pro-C 2".to_string()));
+        assert!(report.moved.contains(&"Mine".to_string()));
         assert_eq!(report.added.len(), BUNDLED.len() - 2);
-        assert_eq!(std::fs::read_to_string(dir.join("Mine.toml")).unwrap(), "saved by the user");
+        let user = |n: &str| std::fs::read_to_string(dir.join(USER_FOLDER).join(format!("{n}.toml"))).unwrap();
+        assert_eq!(user("Mine"), "saved by the user");
+        assert_eq!(user("Pro-C 2"), "my own edits");
+        assert_eq!(user("Pro-Q 3"), old_q);
+        assert!(!dir.join("Mine.toml").exists());
+        let bundled = |n: &str| BUNDLED.iter().find(|(f, _)| *f == format!("FabFilter/{n}.toml")).unwrap().1;
+        assert_eq!(std::fs::read_to_string(path("Pro-C 2")).unwrap(), bundled("Pro-C 2"));
+        // Moving again doesn't replace what's in My presets.
+        std::fs::write(path("Pro-C 2"), "edited again").unwrap();
+        sync(&dir).unwrap();
+        assert_eq!(user("Pro-C 2"), "my own edits");
+        assert_eq!(user("Pro-C 2 (2)"), "edited again");
 
         // A copy we wrote ourselves and nobody touched gets the new version.
         let manifest = dir.join(MANIFEST);
@@ -311,6 +418,26 @@ mod tests {
         assert_eq!(sync(&dir).unwrap().added, Vec::<String>::new());
         assert!(!path("Simplon").exists());
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// Prints page fingerprints of the presets in $PRESETS, for preset_history::OLD_PAGES.
+    #[test]
+    #[ignore]
+    fn print_page_fingerprints() {
+        let dir = std::env::var("PRESETS").expect("PRESETS=<folder with old presets>");
+        for file in list(Path::new(&dir)) {
+            for page in load(&file.path).unwrap() {
+                println!("    (\"{}\", 0x{:016x}),", page.name, page_fingerprint(&page));
+            }
+        }
+    }
+
+    #[test]
+    fn old_pages_are_not_current() {
+        let current: Vec<u64> = bundled_pages().iter().map(page_fingerprint).collect();
+        for (name, fp) in crate::preset_history::OLD_PAGES {
+            assert!(!current.contains(fp), "{name} is listed as old but is current");
+        }
     }
 
     #[test]

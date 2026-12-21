@@ -5,6 +5,7 @@ pub mod action_list;
 pub mod color;
 pub mod config;
 pub mod daw;
+pub mod log_file;
 pub mod mcu;
 pub mod midi_io;
 #[cfg(test)]
