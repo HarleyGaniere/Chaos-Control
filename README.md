@@ -17,12 +17,7 @@ What it does:
 2. Set the mode to **MC** and the interface to **USB**, then confirm.
 3. Scribble strip colours need a recent X-Touch firmware. If the strips stay white, update the firmware from Behringer's website.
 
-## 2. Remove the old setup in REAPER
-
-1. **Preferences > Control/OSC/Web**: remove the DrivenbyMoss / X-Touch surface.
-2. **Preferences > MIDI Devices**: set the X-Touch input and output to **disabled**. This extension opens the ports itself, and on Windows only one program can have a MIDI port open at a time.
-
-## 3. Build
+## 2. Build
 
 Install Rust from https://rustup.rs. You also need a C++ compiler:
 
@@ -36,7 +31,7 @@ Then build:
 cargo build --release
 ```
 
-## 4. Install
+## 3. Install
 
 Copy the built file into REAPER's `UserPlugins` folder. To find that folder, use **Options > Show REAPER resource path** in REAPER and open `UserPlugins` inside it.
 
