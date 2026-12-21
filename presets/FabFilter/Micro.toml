@@ -6,11 +6,13 @@
 # pick the right one from the list next to it.
 #
 # F8: bypass.
+# Frequencies move 10 Hz at 1 kHz turning slowly, up to 250 Hz turning fast.
 # Hold Shift+F8 to hear the plugin bypassed (for A/B).
 
 [[plugin]]
 name = "Micro"
 color = "green"
+steps = { hz = { slow = 1, fast = 25 } }
 encoders = [
   { param = "Frequency", label = "Freq" },
   { param = "Resonance", label = "Res" },

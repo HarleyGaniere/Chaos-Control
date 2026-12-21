@@ -3,6 +3,7 @@
 
 use std::fmt;
 use std::sync::mpsc::{self, Receiver, TryRecvError};
+use std::time::Instant;
 
 use midir::{Ignore, MidiInput, MidiInputConnection, MidiOutput, MidiOutputConnection};
 
@@ -15,7 +16,7 @@ pub struct Disconnected;
 pub struct Ports {
     out: MidiOutputConnection,
     _in: MidiInputConnection<()>,
-    rx: Receiver<Input>,
+    rx: Receiver<(Input, Instant)>,
     pub names: (String, String),
 }
 
@@ -99,7 +100,7 @@ impl Ports {
                 "x-touch-in",
                 move |_stamp, msg, _| {
                     if let Some(input) = mcu::parse(msg) {
-                        let _ = tx.send(input);
+                        let _ = tx.send((input, Instant::now()));
                     }
                 },
                 (),
@@ -116,8 +117,8 @@ impl Ports {
         self.out.send(msg).map_err(|e| e.to_string())
     }
 
-    /// Next queued input, or `Err(Disconnected)` if the device went away.
-    pub fn poll(&self) -> Result<Option<Input>, Disconnected> {
+    /// Next queued input with the time it arrived, or `Err(Disconnected)` if the device went away.
+    pub fn poll(&self) -> Result<Option<(Input, Instant)>, Disconnected> {
         match self.rx.try_recv() {
             Ok(i) => Ok(Some(i)),
             Err(TryRecvError::Empty) => Ok(None),

@@ -223,6 +223,9 @@ pub(crate) fn write_plugins(doc: &mut DocumentMut, pages: &[RawPluginPage]) {
         if let Some(color) = page.color {
             t.insert("color", Item::Value(to_edit(&value(&color))));
         }
+        if !page.steps.is_empty() {
+            t.insert("steps", Item::Value(to_edit(&value(&page.steps))));
+        }
         if !page.encoders.is_empty() {
             let mut encoders = Array::new();
             for e in &page.encoders {
@@ -262,6 +265,31 @@ mod tests {
     fn load(text: &str) -> ConfigFile {
         let raw: RawConfig = toml::from_str(text).unwrap();
         ConfigFile { doc: text.parse().unwrap(), saved: Model::from_raw(raw) }
+    }
+
+    #[test]
+    fn page_steps_and_encoder_fast_steps_are_saved() {
+        let mut file = load(DEFAULT_CONFIG);
+        let mut model = file.saved.clone();
+        let mut page: RawPluginPage = toml::from_str("name = \"Test\"").unwrap();
+        page.steps.hz = Some(chaos_core::config::UnitStep { slow: 1.0, fast: 10.0 });
+        page.encoders.push(
+            toml::from_str::<std::collections::HashMap<String, RawEncoder>>(
+                "e = { param = \"Gain\", snap = 0.1, snap_fast = 1.0 }",
+            )
+            .unwrap()
+            .remove("e")
+            .unwrap(),
+        );
+        model.plugins.push(page);
+        let text = file.render(&model);
+        assert!(text.contains("steps = { hz = { slow = 1.0, fast = 10.0 } }"), "{text}");
+        assert!(text.contains("snap = 0.1, snap_fast = 1.0"), "{text}");
+        let (config, warnings) = chaos_core::config::Config::parse(&text).unwrap();
+        assert!(warnings.is_empty(), "{warnings:?}");
+        let page = config.plugins.iter().find(|p| p.name == "Test").unwrap();
+        assert_eq!(page.steps.hz.unwrap().fast, 10.0);
+        assert_eq!(page.encoders[0].snap_fast, Some(1.0));
     }
 
     #[test]

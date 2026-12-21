@@ -729,6 +729,7 @@ impl Editor {
                     }
                 });
             }
+            let general = model.general.clone();
             egui::ScrollArea::both().show(ui, |ui| {
                 let page = &mut model.plugins[index];
                 let params = param_names_for(&self.cache, &page.name);
@@ -798,6 +799,10 @@ impl Editor {
                     ),
                 };
                 ui.add_space(8.0);
+                egui::CollapsingHeader::new("Step sizes for this plugin")
+                    .default_open(!page.steps.is_empty())
+                    .show(ui, |ui| widgets::page_steps(ui, &mut page.steps, &general));
+                ui.add_space(8.0);
 
                 ui.label(RichText::new("Encoders").strong());
                 ui.label(
@@ -812,11 +817,12 @@ impl Editor {
                         ("Parameter", ""),
                         ("Label", ""),
                         ("Ring", ""),
-                        ("Step", "How far one tick moves the knob (0..1 of its range)."),
+                        ("Step", "For parameters that show no number: how far one tick moves the knob (0..1 of its range)."),
                         (
-                            "Round to",
-                            "Round the value the plugin shows to multiples of this, in the plugin's own units \
-                             (0.5 for half dB). Auto uses the General tab settings. 0 turns rounding off.",
+                            "Tidy step · fast",
+                            "Step in the plugin's own units, e.g. 0.1 for 0.1 dB or 50 for 50 Hz, and optionally a \
+                             bigger one for turning fast. Auto uses this page's or the General tab's step sizes. \
+                             0 turns tidy steps off for this encoder.",
                         ),
                         ("Push sets", ""),
                         ("", ""),
@@ -1035,7 +1041,9 @@ impl Editor {
                 ui.label("Pan per encoder tick");
                 ui.add(egui::DragValue::new(&mut g.pan_step).range(0.001..=0.5).speed(0.001).max_decimals(4));
                 ui.end_row();
-                ui.label("Plugin parameter per tick");
+                ui.label("Plugin parameter per tick").on_hover_text(
+                    "For parameters that show no number, or with tidy steps off (0..1 of the range).",
+                );
                 ui.add(egui::DragValue::new(&mut g.param_step).range(0.0005..=0.5).speed(0.001).max_decimals(4));
                 ui.end_row();
                 ui.label("Send level per tick");
@@ -1043,35 +1051,6 @@ impl Editor {
                 ui.end_row();
                 ui.label("Shift makes encoder steps");
                 ui.add(egui::DragValue::new(&mut g.fine_divisor).range(1.0..=64.0).speed(0.25).prefix("÷ "));
-                ui.end_row();
-                ui.label("Round plugin values");
-                ui.checkbox(&mut g.snap_params, "")
-                    .on_hover_text("Turning a knob lands on tidy values, e.g. -15.5 dB rather than -15.6 dB.");
-                ui.end_row();
-                ui.add_enabled_ui(g.snap_params, |ui| ui.label("    dB values in steps of"));
-                ui.add_enabled(
-                    g.snap_params,
-                    egui::DragValue::new(&mut g.snap_db).range(0.01..=12.0).speed(0.05).max_decimals(2).suffix(" dB"),
-                );
-                ui.end_row();
-                ui.add_enabled_ui(g.snap_params, |ui| ui.label("    % values in steps of"));
-                ui.add_enabled(
-                    g.snap_params,
-                    egui::DragValue::new(&mut g.snap_percent).range(0.01..=25.0).speed(0.05).max_decimals(2).suffix(" %"),
-                );
-                ui.end_row();
-                ui.add_enabled_ui(g.snap_params, |ui| ui.label("    Other values (Hz, ms, ratio) keep"))
-                    .response
-                    .on_hover_text("1234 Hz becomes 1230 Hz with 3 digits.");
-                ui.add_enabled(
-                    g.snap_params,
-                    egui::DragValue::new(&mut g.snap_digits).range(1..=6).suffix(" significant digits"),
-                );
-                ui.end_row();
-                ui.label("");
-                ui.label(
-                    RichText::new("Hold Shift for finer steps: a fifth of the size, one more digit.").weak().small(),
-                );
                 ui.end_row();
                 ui.label("Jog wheel step");
                 ui.add(egui::DragValue::new(&mut g.jog_step_qn).range(0.001..=16.0).speed(0.01).suffix(" quarter notes"));
@@ -1099,6 +1078,49 @@ impl Editor {
             });
 
             ui.add_space(12.0);
+            ui.label(RichText::new("Plugin encoder steps").strong());
+            ui.checkbox(&mut g.snap_params, "Move plugin parameters in tidy steps of the value the plugin shows")
+                .on_hover_text("-15.0, -15.5, -16.0 dB rather than -15.0, -15.6, -16.2 dB.");
+            ui.add_enabled_ui(g.snap_params, |ui| {
+                egui::Grid::new("snap_steps").num_columns(4).spacing([12.0, 4.0]).show(ui, |ui| {
+                    for h in ["Values in", "Slow", "Fast", ""] {
+                        ui.label(RichText::new(h).small().strong());
+                    }
+                    ui.end_row();
+                    for kind in widgets::StepKind::ALL {
+                        ui.label(kind.name());
+                        widgets::step_fields(ui, kind, kind.general(g));
+                        ui.end_row();
+                    }
+                });
+                ui.label(
+                    RichText::new(
+                        "Hz, ms and other steps are a % of the value, rounded down to 1, 2.5 or 5 \
+                         (10, 25, 50, 100, 250 …). Plugin pages and single encoders can have their own. \
+                         Hold Shift for a fifth of the slow step.",
+                    )
+                    .weak()
+                    .small(),
+                );
+            });
+            ui.add_space(6.0);
+            ui.checkbox(&mut g.accel, "Bigger steps when an encoder turns fast")
+                .on_hover_text("Also speeds up volume and send encoders.");
+            ui.add_enabled_ui(g.accel, |ui| {
+                egui::Grid::new("accel").num_columns(2).spacing([12.0, 4.0]).show(ui, |ui| {
+                    ui.label("Slow steps up to");
+                    ui.add(egui::DragValue::new(&mut g.accel_slow).range(1.0..=200.0).speed(0.5).suffix(" ticks per second"));
+                    ui.end_row();
+                    ui.label("Fast steps from");
+                    ui.add(egui::DragValue::new(&mut g.accel_fast).range(1.0..=400.0).speed(0.5).suffix(" ticks per second"));
+                    ui.end_row();
+                });
+                if g.accel_fast <= g.accel_slow {
+                    g.accel_fast = g.accel_slow + 1.0;
+                }
+            });
+
+            ui.add_space(12.0);
             ui.label(RichText::new("Smoother automation").strong());
             ui.label(
                 "How often REAPER updates the X-Touch (and how finely fader moves are recorded) is set in REAPER: \
@@ -1115,6 +1137,7 @@ fn new_page(name: &str) -> RawPluginPage {
         buttons: Default::default(),
         shift_buttons: Default::default(),
         color: None,
+        steps: Default::default(),
     }
 }
 

@@ -4,10 +4,13 @@
 # chaos-control.toml. Parameters are matched by name: the exact name first, otherwise the
 # first parameter whose name contains it. If the editor marks a parameter as not found,
 # pick the right one from the list next to it.
+#
+# Frequencies move 10 Hz at 1 kHz turning slowly, up to 250 Hz turning fast.
 
 [[plugin]]
 name = "Twin 3"
 color = "cyan"
+steps = { hz = { slow = 1, fast = 25 } }
 encoders = [
   # page 1
   { param = "Filter 1 Frequency", label = "Cutoff" },

@@ -6,14 +6,16 @@
 # pick the right one from the list next to it.
 #
 # F1: ping-pong, F8: bypass.
+# Frequencies move 10 Hz at 1 kHz turning slowly, up to 250 Hz turning fast.
 # Hold Shift+F8 to hear the plugin bypassed (for A/B).
 
 [[plugin]]
 name = "Timeless 3"
 color = "blue"
+steps = { hz = { slow = 1, fast = 25 } }
 encoders = [
   # page 1
-  { param = "Time", label = "Time" },
+  { param = "Time", label = "Time", snap = 0 },
   { param = "Feedback", label = "Fdbk" },
   { param = "Mix", label = "Mix" },
   { param = "Width", label = "Width" },

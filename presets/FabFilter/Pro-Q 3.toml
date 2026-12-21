@@ -8,10 +8,12 @@
 # Page 1: band 1-8 frequency. Page 2: gain (push for 0 dB). Page 3: Q. Page 4: output.
 # F1-F8 switch bands 1-8 on and off. Shift+F1-F8 add a band (press again to remove it).
 # Channel Left/Right change the page.
+# Frequencies move 10 Hz at 1 kHz turning slowly, up to 250 Hz turning fast.
 
 [[plugin]]
 name = "Pro-Q 3"
 color = "green"
+steps = { hz = { slow = 1, fast = 25 } }
 encoders = [
   # page 1
   { param = "Band 1 Frequency", label = "1 Freq" },

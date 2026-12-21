@@ -7,11 +7,13 @@
 #
 # Page 1: filter 1-4 frequency and resonance. Page 2: drive, pan, mix, output.
 # F1-F4 switch filters on and off, F8: bypass.
+# Frequencies move 10 Hz at 1 kHz turning slowly, up to 250 Hz turning fast.
 # Hold Shift+F8 to hear the plugin bypassed (for A/B).
 
 [[plugin]]
 name = "Volcano 3"
 color = "red"
+steps = { hz = { slow = 1, fast = 25 } }
 encoders = [
   # page 1
   { param = "Filter 1 Frequency", label = "1 Freq" },

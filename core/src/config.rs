@@ -57,14 +57,27 @@ pub struct General {
     pub send_step_db: f64,
     /// Hold Shift for steps this many times smaller.
     pub fine_divisor: f64,
-    /// Round plugin parameters to tidy values as the plugin shows them (e.g. -15.5 dB, not -15.6 dB).
+    /// Move plugin parameters in tidy steps of the value the plugin shows (e.g. 0.5 dB, 10 Hz).
     pub snap_params: bool,
     /// Plugin parameter step for values in dB.
-    pub snap_db: f64,
+    pub snap_db: UnitStep,
     /// Plugin parameter step for values in %.
-    pub snap_percent: f64,
-    /// Other plugin values (Hz, ms, ratio, ...) keep this many significant digits.
-    pub snap_digits: u32,
+    pub snap_percent: UnitStep,
+    /// Step for values in Hz, in % of the value, rounded down to 1, 2.5 or 5 (x10^n) Hz.
+    pub snap_hz: UnitStep,
+    /// Step for values in ms or s, in % of the value, rounded the same way.
+    pub snap_ms: UnitStep,
+    /// Step for other numbers (ratio, ...), in % of the value, rounded the same way.
+    pub snap_other: UnitStep,
+    /// No longer used (replaced by `snap_hz`, `snap_ms` and `snap_other`); still accepted.
+    #[serde(skip_serializing)]
+    pub snap_digits: Option<u32>,
+    /// Bigger steps when an encoder turns fast.
+    pub accel: bool,
+    /// Encoder speed (ticks per second) up to which steps are the slow size.
+    pub accel_slow: f64,
+    /// Encoder speed from which steps are the fast size.
+    pub accel_fast: f64,
     pub meters: bool,
     pub timecode: TimeFormat,
     /// Edit cursor movement per jog wheel tick, in quarter notes.
@@ -84,15 +97,102 @@ impl Default for General {
             send_step_db: 0.5,
             fine_divisor: 8.0,
             snap_params: true,
-            snap_db: 0.5,
-            snap_percent: 1.0,
-            snap_digits: 3,
+            snap_db: UnitStep { slow: 0.5, fast: 3.0 },
+            snap_percent: UnitStep { slow: 1.0, fast: 10.0 },
+            snap_hz: UnitStep { slow: 2.0, fast: 25.0 },
+            snap_ms: UnitStep { slow: 2.0, fast: 25.0 },
+            snap_other: UnitStep { slow: 2.0, fast: 25.0 },
+            snap_digits: None,
+            accel: true,
+            accel_slow: 6.0,
+            accel_fast: 30.0,
             meters: true,
             timecode: TimeFormat::Beats,
             jog_step_qn: 0.25,
             jog_scrub_step_qn: 0.0625,
             follow_mixer_visibility: true,
         }
+    }
+}
+
+/// An encoder step: `slow` when turning slowly, `fast` when turning fast, in between otherwise.
+/// Written `{ slow = 0.5, fast = 3 }`; a plain number means the same step at any speed.
+#[derive(Copy, Clone, Debug, PartialEq, Serialize)]
+pub struct UnitStep {
+    pub slow: f64,
+    pub fast: f64,
+}
+
+impl<'de> Deserialize<'de> for UnitStep {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        #[derive(Deserialize)]
+        #[serde(untagged)]
+        enum Raw {
+            Same(f64),
+            Pair { slow: f64, fast: Option<f64> },
+        }
+        Ok(match Raw::deserialize(d)? {
+            Raw::Same(n) => UnitStep { slow: n, fast: n },
+            Raw::Pair { slow, fast } => UnitStep { slow, fast: fast.unwrap_or(slow) },
+        })
+    }
+}
+
+impl UnitStep {
+    /// The step at `speed` (0 = slow, 1 = fast). In between it grows smoothly and, with `tidy`,
+    /// is rounded down to 1, 2.5 or 5 (x10^n).
+    pub fn at(self, speed: f64, tidy: bool) -> f64 {
+        if speed <= 0.0 || self.fast <= self.slow || self.slow <= 0.0 {
+            return self.slow;
+        }
+        if speed >= 1.0 {
+            return self.fast;
+        }
+        let s = self.slow * (self.fast / self.slow).powf(speed);
+        if tidy { tidy_floor(s).clamp(self.slow, self.fast) } else { s }
+    }
+
+    pub fn ratio(self) -> f64 {
+        if self.slow > 0.0 && self.fast > self.slow { self.fast / self.slow } else { 1.0 }
+    }
+}
+
+/// The largest of 1, 2.5, 5 (x10^n) not above `x`.
+pub fn tidy_floor(x: f64) -> f64 {
+    if !(x > 0.0 && x.is_finite()) {
+        return 0.0;
+    }
+    let p = 10f64.powf(x.log10().floor());
+    let m = x / p;
+    let m = if m >= 5.0 - 1e-9 {
+        5.0
+    } else if m >= 2.5 - 1e-9 {
+        2.5
+    } else {
+        1.0
+    };
+    m * p
+}
+
+/// Step sizes for one plugin page, overriding the ones in `[general]` (same meaning).
+#[derive(Copy, Clone, Debug, Default, PartialEq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct PageSteps {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub db: Option<UnitStep>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub percent: Option<UnitStep>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hz: Option<UnitStep>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ms: Option<UnitStep>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub other: Option<UnitStep>,
+}
+
+impl PageSteps {
+    pub fn is_empty(&self) -> bool {
+        *self == PageSteps::default()
     }
 }
 
@@ -359,9 +459,12 @@ pub enum RawEncoder {
         ring: Option<RingModeName>,
         #[serde(skip_serializing_if = "Option::is_none")]
         step: Option<f64>,
-        /// Round to multiples of this, in the plugin's own units (0 = don't round).
+        /// Step in the plugin's own units, e.g. 0.1 for 0.1 dB (0 = plain 0..1 steps).
         #[serde(skip_serializing_if = "Option::is_none")]
         snap: Option<f64>,
+        /// Step when turning fast (default: `snap` times the speed-up of its unit).
+        #[serde(skip_serializing_if = "Option::is_none")]
+        snap_fast: Option<f64>,
         /// Value set when the encoder is pushed.
         #[serde(skip_serializing_if = "Option::is_none")]
         default: Option<f64>,
@@ -402,6 +505,9 @@ pub struct RawPluginPage {
     pub shift_buttons: HashMap<String, RawBinding>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub color: Option<StripColor>,
+    /// Step sizes for this plugin, overriding `[general]`.
+    #[serde(default, skip_serializing_if = "PageSteps::is_empty")]
+    pub steps: PageSteps,
 }
 
 #[derive(Clone, Debug)]
@@ -411,6 +517,7 @@ pub struct EncoderMap {
     pub ring: RingMode,
     pub step: Option<f64>,
     pub snap: Option<f64>,
+    pub snap_fast: Option<f64>,
     pub default: Option<f64>,
 }
 
@@ -421,6 +528,7 @@ pub struct PluginPage {
     pub buttons: HashMap<Button, Action>,
     pub shift_buttons: HashMap<Button, Action>,
     pub color: Option<StripColor>,
+    pub steps: PageSteps,
 }
 
 /// Validated configuration used by the surface.
@@ -476,14 +584,16 @@ impl Config {
                                 ring: RingMode::Wrap,
                                 step: None,
                                 snap: None,
+                                snap_fast: None,
                                 default: None,
                             },
-                            RawEncoder::Detailed { param, label, ring, step, snap, default } => EncoderMap {
+                            RawEncoder::Detailed { param, label, ring, step, snap, snap_fast, default } => EncoderMap {
                                 param,
                                 label,
                                 ring: ring.map(Into::into).unwrap_or(RingMode::Wrap),
                                 step,
                                 snap,
+                                snap_fast,
                                 default,
                             },
                         })
@@ -491,6 +601,7 @@ impl Config {
                     buttons,
                     shift_buttons,
                     color: page.color,
+                    steps: page.steps,
                 }
             })
             .collect();

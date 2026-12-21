@@ -6,11 +6,13 @@
 # pick the right one from the list next to it.
 #
 # F1: true peak limiting, F8: bypass.
+# Gain and output move 0.1 dB turning slowly, up to 1 dB turning fast.
 # Hold Shift+F8 to hear the plugin bypassed (for A/B).
 
 [[plugin]]
 name = "Pro-L 2"
 color = "red"
+steps = { db = { slow = 0.1, fast = 1 } }
 encoders = [
   { param = "Gain", label = "Gain" },
   { param = "Output Level", label = "Output" },

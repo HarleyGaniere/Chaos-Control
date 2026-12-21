@@ -6,6 +6,7 @@
 # pick the right one from the list next to it.
 #
 # F8: bypass.
+# Ratio moves 0.1 turning slowly, 1 turning fast.
 # Hold Shift+F8 to hear the plugin bypassed (for A/B).
 
 [[plugin]]
@@ -14,7 +15,7 @@ color = "yellow"
 encoders = [
   # page 1
   { param = "Threshold", label = "Thresh" },
-  { param = "Ratio", label = "Ratio" },
+  { param = "Ratio", label = "Ratio", snap = 0.1, snap_fast = 1 },
   { param = "Range", label = "Range" },
   { param = "Attack", label = "Attack" },
   { param = "Hold", label = "Hold" },

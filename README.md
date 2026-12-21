@@ -72,7 +72,7 @@ The editor is a window for changing the settings without editing text. Open it w
 - **Buttons:** the X-Touch's buttons in their printed groups. Click one and choose what it does: its default, nothing, a built-in function, a REAPER action, or opening a plugin. Switch to "With Shift held" for the Shift layer. REAPER actions show their names ("REAPER: Toggle metronome"), and **Search REAPER actions…** finds any action by typing part of its name.
 - **Plugin pages:** build a page of encoders and buttons for a plugin. You pick parameters from the plugin's real parameter names, with a search box. Chaos Control saves the names of each plugin you open on the X-Touch to `chaos-control-plugins.toml`, so open a plugin once with the Plug-in button and it appears in the lists. Parameters a page uses that the plugin doesn't have are marked with ⚠.
 - **Colors:** strip colors for uncolored tracks, plugin mode and send mode; color rules by track name; and fine-tuning of the color matching.
-- **General:** MIDI port names, encoder step sizes, rounding of plugin values, jog wheel steps, meters and the time display.
+- **General:** MIDI port names, encoder step sizes (slow and fast) for plugin values, jog wheel steps, meters and the time display.
 - **Settings:** light, dark, or follow the system; automatic saving; and the presets folder.
 
 Changes are saved as you make them, and the X-Touch picks them up within a second. You can turn that off in Settings and save with Ctrl+S instead. The editor changes only the values you edited, so comments in the file are kept. You can still edit the file by hand; a commented copy is in [`config/chaos-control.toml`](config/chaos-control.toml).
@@ -160,23 +160,41 @@ buttons = { f8 = { param = "Bypass" }, f7 = { param = 12, mode = "momentary" } }
 shift_buttons = { f8 = { param = "Bypass", mode = "momentary" } }   # hold Shift+F8 to A/B
 ```
 
-### Tidy values
+### Tidy steps
 
-Turning an encoder lands on tidy values as the plugin shows them: -15.0, -15.5, -16.0 dB rather than -15.6 dB. By default:
+Turning an encoder moves a plugin parameter in tidy steps of the value the plugin shows: -15.0, -15.5, -16.0 dB rather than -15.0, -15.6, -16.2 dB. Turning faster takes bigger steps. By default:
 
-- **dB:** steps of 0.5 dB
-- **%:** steps of 1 %
-- **Anything else (Hz, ms, ratio…):** 3 significant digits, so 1234 Hz becomes 1230 Hz
+| Values in | Turning slowly | Turning fast |
+|---|---|---|
+| dB | 0.5 dB | 3 dB |
+| % | 1 % | 10 % |
+| Hz | 2 % of the value: 10 Hz at 1 kHz | 25 %: 250 Hz at 1 kHz |
+| ms, s | 2 % of the value: 1 ms at 100 ms | 25 % |
+| Other (ratio…) | 2 % of the value | 25 % |
 
-Hold Shift for finer steps: 0.1 dB, 0.2 %, or one more digit. Turning faster still moves further. Knobs that end in text, such as "-INF dB" or "Off", go there when you turn past the last number. Parameters that show only words, such as "Bell", step as before.
+Steps that are a % of the value are rounded down to 1, 2.5 or 5 (…, 10, 25, 50, 100, 250, …), so values land on round numbers like 1240 Hz or 4550 Hz. In between slow and fast, steps grow smoothly through the same round sizes. Hold Shift for a fifth of the slow step.
 
-Change the steps in the editor's General tab, or turn rounding off. For one encoder, set **Round to** in its row (`snap` in the file): a step in the plugin's own units, or 0 for no rounding:
+How fast counts as fast is set in the editor's General tab (6 ticks per second and below is slow, 30 and above is fast). Bigger steps for fast turns can be turned off there too. Volume and send encoders speed up the same way.
+
+Knobs that end in text, such as "-INF dB" or "Off", go there when you turn past the last number. Parameters that show only words or note values, such as "Bell" or "1/4", step as before.
+
+Step sizes can be set in three places, the most specific winning:
+
+1. **One encoder:** **Tidy step · fast** in its row (`snap` and `snap_fast` in the file). It's a step in the plugin's own units, or 0 for plain steps.
+2. **One plugin:** **Step sizes for this plugin** above its encoders (`steps` in the file).
+3. **Everything else:** the General tab.
 
 ```toml
-encoders = [{ param = "Band 1 Gain", snap = 0.1 }, { param = "Ratio", snap = 0 }]
+[[plugin]]
+name = "Pro-Q 3"
+steps = { hz = { slow = 1, fast = 25 } }                      # finer frequency steps
+encoders = [
+  { param = "Band 1 Gain", snap = 0.1, snap_fast = 1 },       # 0.1 dB slow, 1 dB fast
+  { param = "Ratio", snap = 0 },                              # plain 0..1 steps
+]
 ```
 
-Volume, send and pan encoders land on whole steps too (0.5 dB, 1 %).
+The bundled presets use this: frequencies on Pro-Q 3, Volcano 3, Simplon, Micro, One, Twin 3 and Timeless 3 move 10 Hz at 1 kHz slowly and 250 Hz fast; ratios on Pro-C 2, Pro-G and Pro-MB move 0.1 slowly and 1 fast; Pro-L 2's gain and output move 0.1 dB slowly and 1 dB fast.
 
 `shift_buttons` are the page's functions while Shift is held. A button without one does its global Shift function, or else its page function. In the editor, switch the page buttons to "With Shift held" to set them.
 

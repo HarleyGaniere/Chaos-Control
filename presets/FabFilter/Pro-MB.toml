@@ -8,6 +8,7 @@
 # Page 1: band 1-6 threshold, output, mix. Page 2: range. Page 3: ratio. Page 4: attack.
 # Page 5: release. Knee is on the last two encoders of pages 3-5.
 # F1-F6 switch bands on and off, Shift+F1-F6 solo them. F8: bypass.
+# Ratio moves 0.1 turning slowly, 1 turning fast.
 # Hold Shift+F8 to hear the plugin bypassed (for A/B).
 
 [[plugin]]
@@ -33,12 +34,12 @@ encoders = [
   { param = "Output Pan", label = "Pan", ring = "boost_cut", default = 0.5 },
   { param = "Lookahead", label = "Lookahd" },
   # page 3
-  { param = "Band 1 Ratio", label = "1 Ratio" },
-  { param = "Band 2 Ratio", label = "2 Ratio" },
-  { param = "Band 3 Ratio", label = "3 Ratio" },
-  { param = "Band 4 Ratio", label = "4 Ratio" },
-  { param = "Band 5 Ratio", label = "5 Ratio" },
-  { param = "Band 6 Ratio", label = "6 Ratio" },
+  { param = "Band 1 Ratio", label = "1 Ratio", snap = 0.1, snap_fast = 1 },
+  { param = "Band 2 Ratio", label = "2 Ratio", snap = 0.1, snap_fast = 1 },
+  { param = "Band 3 Ratio", label = "3 Ratio", snap = 0.1, snap_fast = 1 },
+  { param = "Band 4 Ratio", label = "4 Ratio", snap = 0.1, snap_fast = 1 },
+  { param = "Band 5 Ratio", label = "5 Ratio", snap = 0.1, snap_fast = 1 },
+  { param = "Band 6 Ratio", label = "6 Ratio", snap = 0.1, snap_fast = 1 },
   { param = "Band 1 Knee", label = "1 Knee" },
   { param = "Band 2 Knee", label = "2 Knee" },
   # page 4

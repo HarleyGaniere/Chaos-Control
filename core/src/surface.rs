@@ -15,7 +15,9 @@ use std::fmt;
 use std::path::PathBuf;
 use std::time::{Duration, Instant, SystemTime};
 
-use crate::config::{Action, Builtin, CommandRef, Config, DEFAULT_CONFIG, ParamMode, ParamRef, TimeFormat};
+use crate::config::{
+    Action, Builtin, CommandRef, Config, DEFAULT_CONFIG, PageSteps, ParamMode, ParamRef, TimeFormat, UnitStep,
+};
 use crate::daw::{AutoMode, Daw, TouchKind, amp_to_db, db_to_amp};
 use crate::mcu::{self, Button, Input, Led, RingMode, STRIP_CHARS, STRIPS, StripColor};
 use crate::midi_io::Ports;
@@ -58,6 +60,9 @@ struct ResolvedParam {
     ring: RingMode,
     step: Option<f64>,
     snap: Option<f64>,
+    snap_fast: Option<f64>,
+    /// Step sizes of the plugin page it comes from.
+    page_steps: PageSteps,
     default: Option<f64>,
 }
 
@@ -95,7 +100,7 @@ enum Target<T> {
     Pan(T),
     Width(T),
     Send(T, u32),
-    Param(T, u32, ResolvedParam),
+    Param(T, u32, Box<ResolvedParam>),
 }
 
 /// Last state sent to the device, so only changes go out.
@@ -130,6 +135,10 @@ struct Inner<D: Daw> {
     alt: bool,
     touched: [bool; 9],
     last_turn: [Option<Instant>; STRIPS],
+    /// When the input being handled arrived.
+    input_time: Instant,
+    /// Per encoder: last tick (time, direction) and the smoothed ticks per second.
+    encoder_rate: [Option<(Instant, i8, f64)>; STRIPS],
     flip: bool,
     show_values: bool,
     zoom: bool,
@@ -177,6 +186,8 @@ impl<D: Daw> Surface<D> {
             alt: false,
             touched: [false; 9],
             last_turn: [None; STRIPS],
+            input_time: Instant::now(),
+            encoder_rate: [None; STRIPS],
             flip: false,
             show_values: false,
             zoom: false,
@@ -381,7 +392,7 @@ impl<D: Daw> Inner<D> {
         if let Some(ports) = &self.ports {
             loop {
                 match ports.poll() {
-                    Ok(Some(i)) => inputs.push(i),
+                    Ok(Some(input)) => inputs.push(input),
                     Ok(None) => break,
                     Err(_) => {
                         self.daw.log("MIDI input closed, reconnecting");
@@ -392,7 +403,8 @@ impl<D: Daw> Inner<D> {
                 }
             }
         }
-        for input in inputs {
+        for (input, time) in inputs {
+            self.input_time = time;
             self.handle(input);
         }
 
@@ -519,6 +531,8 @@ impl<D: Daw> Inner<D> {
                             ring: enc.ring,
                             step: enc.step,
                             snap: enc.snap,
+                            snap_fast: enc.snap_fast,
+                            page_steps: p.steps,
                             default: enc.default,
                         }),
                         None => missing.push(format!("{:?}", enc.param)),
@@ -533,6 +547,8 @@ impl<D: Daw> Inner<D> {
                         ring: RingMode::Wrap,
                         step: None,
                         snap: None,
+                        snap_fast: None,
+                        page_steps: page.map(|i| self.config.plugins[i].steps).unwrap_or_default(),
                         default: None,
                     });
                 }
@@ -568,7 +584,7 @@ impl<D: Daw> Inner<D> {
             let Some(r) = &self.plugin.resolved else { return Target::None };
             let i = self.plugin.page as usize * STRIPS + strip;
             return match r.params.get(i) {
-                Some(p) => Target::Param(r.track, r.fx, p.clone()),
+                Some(p) => Target::Param(r.track, r.fx, Box::new(p.clone())),
                 None => Target::None,
             };
         }
@@ -650,15 +666,36 @@ impl<D: Daw> Inner<D> {
         }
     }
 
-    fn nudge(&self, target: &Target<D::Track>, ticks: i8) {
-        let fine = if self.shift { self.config.general.fine_divisor.max(1.0) } else { 1.0 };
+    /// How fast an encoder turns, from 0 (slow) to 1 (fast), going by the time between its ticks.
+    fn encoder_speed(&mut self, strip: usize, delta: i8) -> f64 {
+        let g = &self.config.general;
+        let now = self.input_time;
+        let dir = delta.signum();
+        let rate = match self.encoder_rate[strip] {
+            Some((last, last_dir, rate)) if last_dir == dir => {
+                let dt = now.saturating_duration_since(last).as_secs_f64();
+                if dt > 0.3 { 0.0 } else { (rate + delta.unsigned_abs() as f64 / dt.max(0.002)) / 2.0 }
+            }
+            _ => 0.0,
+        };
+        self.encoder_rate[strip] = Some((now, dir, rate));
+        if !g.accel || self.shift || g.accel_fast <= g.accel_slow {
+            return 0.0;
+        }
+        ((rate - g.accel_slow) / (g.accel_fast - g.accel_slow)).clamp(0.0, 1.0)
+    }
+
+    fn nudge(&self, target: &Target<D::Track>, ticks: i8, speed: f64) {
+        let g = &self.config.general;
+        let fine = if self.shift { g.fine_divisor.max(1.0) } else { 1.0 };
         let ticks = ticks as f64;
         let step_db = |volume: f64| {
             let db = amp_to_db(volume);
             if db < -60.0 && ticks < 0.0 {
                 return 0.0;
             }
-            let new = step_on_grid(db.max(-60.0), ticks, self.config.general.send_step_db / fine);
+            let step = UnitStep { slow: g.send_step_db, fast: g.send_step_db * g.snap_db.ratio() };
+            let new = step_on_grid(db.max(-60.0), ticks, step.at(speed, true) / fine);
             if new < -60.0 { 0.0 } else { db_to_amp(new.min(12.0)) }
         };
         match target {
@@ -674,19 +711,19 @@ impl<D: Daw> Inner<D> {
                 self.daw.set_width(*t, width);
             }
             Target::Param(t, fx, p) => {
-                let step = p.step.unwrap_or(self.config.general.param_step);
+                let step = p.step.unwrap_or(g.param_step) * g.snap_other.ratio().powf(speed);
                 let current = self.daw.param_value(*t, *fx, p.index);
                 let proposed = (current + ticks * step / fine).clamp(0.0, 1.0);
-                let g = &self.config.general;
-                let v = if g.snap_params && p.snap != Some(0.0) {
-                    let steps =
-                        SnapSteps { db: g.snap_db, percent: g.snap_percent, digits: g.snap_digits, fixed: p.snap };
-                    let steps = if self.shift { steps.fine() } else { steps };
-                    let format = |v| self.daw.param_text_at(*t, *fx, p.index, v);
-                    snap::snap(format, current, proposed, steps).unwrap_or(proposed)
-                } else {
-                    proposed
-                };
+                let tidy = (g.snap_params && p.snap != Some(0.0))
+                    .then(|| {
+                        let steps =
+                            SnapSteps { fixed: p.snap.map(|s| (s, p.snap_fast)), ..SnapSteps::new(g, &p.page_steps) };
+                        let steps = if self.shift { steps.fine() } else { steps };
+                        let format = |v| self.daw.param_text_at(*t, *fx, p.index, v);
+                        snap::snap(format, current, ticks, speed, steps)
+                    })
+                    .flatten();
+                let v = tidy.unwrap_or(proposed);
                 self.daw.set_param(*t, *fx, p.index, v);
             }
         }
@@ -761,8 +798,9 @@ impl<D: Daw> Inner<D> {
             Input::Encoder { strip, delta } => {
                 let strip = strip as usize;
                 self.last_turn[strip] = Some(self.now);
+                let speed = self.encoder_speed(strip, delta);
                 let target = self.encoder_target(strip);
-                self.nudge(&target, delta);
+                self.nudge(&target, delta, speed);
             }
             Input::Jog { delta } => {
                 if self.zoom {
@@ -1576,18 +1614,61 @@ mod tests {
             s.daw.param_text_at(0, 0, i, v)
         };
 
-        s.handle(Input::Encoder { strip: 0, delta: -1 });
+        // A slow turn: one tick per second.
+        let turn = |s: &mut Inner<MockDaw>, strip: u8, delta: i8, dt_ms: u64| {
+            s.input_time += Duration::from_millis(dt_ms);
+            s.handle(Input::Encoder { strip, delta });
+        };
+        turn(&mut s, 0, -1, 1000);
         assert_eq!(shown(&s, 0).unwrap(), "-15.50 dB");
-        s.handle(Input::Encoder { strip: 0, delta: -1 });
+        turn(&mut s, 0, -1, 1000);
         assert_eq!(shown(&s, 0).unwrap(), "-16.00 dB");
         s.handle(Input::Button { button: Button::Shift, pressed: true });
-        s.handle(Input::Encoder { strip: 0, delta: 1 });
+        turn(&mut s, 0, 1, 1000);
         assert_eq!(shown(&s, 0).unwrap(), "-15.90 dB", "Shift: 0.1 dB");
         s.handle(Input::Button { button: Button::Shift, pressed: false });
 
+        // Turning fast (a tick every 20 ms) speeds up to 3 dB per tick.
+        for _ in 0..6 {
+            turn(&mut s, 0, -1, 20);
+        }
+        let fast = shown(&s, 0).unwrap();
+        turn(&mut s, 0, -1, 20);
+        let db = |t: &str| t.trim_end_matches(" dB").parse::<f64>().unwrap();
+        assert_eq!(db(&shown(&s, 0).unwrap()) - db(&fast), -3.0);
+
         // snap = 0: the plain 0..1 step.
-        s.handle(Input::Encoder { strip: 1, delta: 1 });
+        turn(&mut s, 1, 1, 1000);
         assert_eq!(shown(&s, 1).unwrap(), "11.20 :1");
+    }
+
+    #[test]
+    fn plugin_page_steps_override_general() {
+        let config = r#"
+            [[plugin]]
+            name = "Pro-Q 3"
+            encoders = ["Band 1 Gain", { param = "Band 1 Gain", snap = 2 }]
+            steps = { db = { slow = 0.1, fast = 1 } }
+        "#;
+        let mut s = surface(4, config);
+        s.daw.state.borrow_mut().tracks[0].fx.push(MockFx {
+            name: "VST3: Pro-Q 3 (FabFilter)".into(),
+            params: vec![("Band 1 Gain".into(), 0.5)],
+            display: vec![Some((-30.0, 30.0, "dB".into()))],
+            ..Default::default()
+        });
+        press(&mut s, Button::Select(0));
+        press(&mut s, Button::Plugin);
+        s.update_plugin();
+        let shown = |s: &Inner<MockDaw>| {
+            let v = state(s).tracks[0].fx[0].params[0].1;
+            s.daw.param_text_at(0, 0, 0, v)
+        };
+        s.handle(Input::Encoder { strip: 0, delta: 1 });
+        assert_eq!(shown(&s).unwrap(), "0.10 dB");
+        s.input_time += Duration::from_secs(1);
+        s.handle(Input::Encoder { strip: 1, delta: 1 });
+        assert_eq!(shown(&s).unwrap(), "2.00 dB");
     }
 
     #[test]

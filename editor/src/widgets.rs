@@ -1,6 +1,9 @@
 //! Reusable pieces of the editor UI.
 
-use chaos_core::config::{Builtin, CommandRef, ParamMode, ParamRef, RawBinding, RawEncoder, RingModeName};
+use chaos_core::config::{
+    Builtin, CommandRef, General, PageSteps, ParamMode, ParamRef, RawBinding, RawEncoder, RingModeName, UnitStep,
+    tidy_floor,
+};
 use chaos_core::mcu::StripColor;
 use chaos_core::plugin_cache::PluginCache;
 use eframe::egui::{self, Color32, RichText};
@@ -378,9 +381,11 @@ pub fn pick_menu(ui: &mut egui::Ui, items: &[String], target: &mut String) {
 
 /// The cells of one encoder row: parameter, label, ring, step, rounding, push value.
 pub fn encoder_row(ui: &mut egui::Ui, index: usize, enc: &mut RawEncoder, names: Option<&[String]>) {
-    let (mut param, mut label, mut ring, mut step, mut snap, mut default) = match enc.clone() {
-        RawEncoder::Simple(p) => (p, None, None, None, None, None),
-        RawEncoder::Detailed { param, label, ring, step, snap, default } => (param, label, ring, step, snap, default),
+    let (mut param, mut label, mut ring, mut step, mut snap, mut snap_fast, mut default) = match enc.clone() {
+        RawEncoder::Simple(p) => (p, None, None, None, None, None, None),
+        RawEncoder::Detailed { param, label, ring, step, snap, snap_fast, default } => {
+            (param, label, ring, step, snap, snap_fast, default)
+        }
     };
     ui.horizontal(|ui| param_field(ui, ("enc", index), &mut param, names));
 
@@ -406,13 +411,29 @@ pub fn encoder_row(ui: &mut egui::Ui, index: usize, enc: &mut RawEncoder, names:
     }
 
     optional_number(ui, ("step", index), &mut step, 0.01, 0.0005, 0.0001..=0.5, "default");
-    optional_number(ui, ("snap", index), &mut snap, 0.5, 0.05, 0.0..=1000.0, "auto");
+    ui.horizontal(|ui| {
+        optional_number(ui, ("snap", index), &mut snap, 0.5, 0.05, 0.0..=10000.0, "auto");
+        if snap.is_some_and(|s| s > 0.0) {
+            optional_number(
+                ui,
+                ("snap_fast", index),
+                &mut snap_fast,
+                snap.unwrap_or(0.5) * 5.0,
+                0.1,
+                0.0..=10000.0,
+                "auto",
+            )
+            .on_hover_text("Step when turning fast. Unticked: the slow step times the speed-up of its unit.");
+        } else {
+            snap_fast = None;
+        }
+    });
     optional_number(ui, ("default", index), &mut default, 0.5, 0.005, 0.0..=1.0, "—");
 
     *enc = if label.is_none() && ring.is_none() && step.is_none() && snap.is_none() && default.is_none() {
         RawEncoder::Simple(param)
     } else {
-        RawEncoder::Detailed { param, label, ring, step, snap, default }
+        RawEncoder::Detailed { param, label, ring, step, snap, snap_fast, default }
     };
 }
 
@@ -433,7 +454,7 @@ fn optional_number(
     speed: f64,
     range: std::ops::RangeInclusive<f64>,
     off_text: &str,
-) {
+) -> egui::Response {
     ui.push_id(id, |ui| {
         ui.horizontal(|ui| {
             let mut on = value.is_some();
@@ -448,7 +469,118 @@ fn optional_number(
                     ui.label(RichText::new(off_text).weak());
                 }
             }
-        });
+        })
+        .response
+    })
+    .inner
+}
+
+/// The kinds of value that have their own step sizes.
+#[derive(Copy, Clone)]
+pub enum StepKind {
+    Db,
+    Percent,
+    Hz,
+    Ms,
+    Other,
+}
+
+impl StepKind {
+    pub const ALL: [StepKind; 5] = [StepKind::Db, StepKind::Percent, StepKind::Hz, StepKind::Ms, StepKind::Other];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            StepKind::Db => "dB",
+            StepKind::Percent => "%",
+            StepKind::Hz => "Hz",
+            StepKind::Ms => "ms, s",
+            StepKind::Other => "Other (ratio, …)",
+        }
+    }
+
+    pub fn general(self, g: &mut General) -> &mut UnitStep {
+        match self {
+            StepKind::Db => &mut g.snap_db,
+            StepKind::Percent => &mut g.snap_percent,
+            StepKind::Hz => &mut g.snap_hz,
+            StepKind::Ms => &mut g.snap_ms,
+            StepKind::Other => &mut g.snap_other,
+        }
+    }
+
+    pub fn page(self, p: &mut PageSteps) -> &mut Option<UnitStep> {
+        match self {
+            StepKind::Db => &mut p.db,
+            StepKind::Percent => &mut p.percent,
+            StepKind::Hz => &mut p.hz,
+            StepKind::Ms => &mut p.ms,
+            StepKind::Other => &mut p.other,
+        }
+    }
+
+    fn relative(self) -> bool {
+        matches!(self, StepKind::Hz | StepKind::Ms | StepKind::Other)
+    }
+
+    /// What the steps come to, e.g. "at 1 kHz: 10 Hz … 250 Hz".
+    pub fn example(self, step: UnitStep) -> String {
+        let show = |x: f64| {
+            let s = format!("{x:.3}");
+            s.trim_end_matches('0').trim_end_matches('.').to_string()
+        };
+        let (at, value, unit) = match self {
+            StepKind::Db => return format!("{} dB … {} dB", show(step.slow), show(step.fast)),
+            StepKind::Percent => return format!("{} % … {} %", show(step.slow), show(step.fast)),
+            StepKind::Hz => ("1 kHz", 1000.0, " Hz"),
+            StepKind::Ms => ("100 ms", 100.0, " ms"),
+            StepKind::Other => ("4:1", 4.0, ""),
+        };
+        let g = |p: f64| show(tidy_floor(value * p / 100.0));
+        format!("at {at}: {}{unit} … {}{unit}", g(step.slow), g(step.fast))
+    }
+}
+
+/// Slow and fast fields for one step size, and what they come to.
+pub fn step_fields(ui: &mut egui::Ui, kind: StepKind, step: &mut UnitStep) {
+    let (suffix, max) = if kind.relative() {
+        (" % of value", 100.0)
+    } else {
+        (if matches!(kind, StepKind::Db) { " dB" } else { " %" }, 100.0)
+    };
+    ui.add(egui::DragValue::new(&mut step.slow).range(0.001..=max).speed(0.05).max_decimals(3).suffix(suffix));
+    ui.add(egui::DragValue::new(&mut step.fast).range(0.001..=max).speed(0.1).max_decimals(3).suffix(suffix));
+    if step.fast < step.slow {
+        step.fast = step.slow;
+    }
+    ui.label(RichText::new(kind.example(*step)).weak());
+}
+
+/// Step sizes for one plugin page: each kind follows the General tab unless ticked.
+pub fn page_steps(ui: &mut egui::Ui, steps: &mut PageSteps, general: &General) {
+    egui::Grid::new("page_steps").num_columns(5).spacing([12.0, 4.0]).show(ui, |ui| {
+        for h in ["", "Values in", "Slow", "Fast", ""] {
+            ui.label(RichText::new(h).small().strong());
+        }
+        ui.end_row();
+        for kind in StepKind::ALL {
+            let mut general = general.clone();
+            let default = *kind.general(&mut general);
+            let slot = kind.page(steps);
+            let mut on = slot.is_some();
+            if ui.checkbox(&mut on, "").on_hover_text("Use its own step sizes on this page").changed() {
+                *slot = on.then_some(default);
+            }
+            ui.label(kind.name());
+            match slot {
+                Some(step) => step_fields(ui, kind, step),
+                None => {
+                    ui.label(RichText::new("as in General").weak());
+                    ui.label("");
+                    ui.label(RichText::new(kind.example(default)).weak());
+                }
+            }
+            ui.end_row();
+        }
     });
 }
 
